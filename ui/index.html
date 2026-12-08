@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Nova</title>
+<style>
+  /* ============ POLICES ============ */
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;700;900&family=Rajdhani:wght@300;400;500;600&display=swap');
+
+  :root {
+    --bg-deep:    #02060a;
+    --bg-panel:   rgba(8, 18, 28, 0.72);
+    --cyan:       #15f0ff;
+    --cyan-soft:  #8af8ff;
+    --blue:       #2b6bff;
+    --blue-neon:  #3d7bff;
+    --blue-deep:  #0a2a55;
+    --text:       #cfeaf5;
+    --text-dim:   #5d7a8a;
+    --line:       rgba(21, 240, 255, 0.16);
+    --user-bubble: rgba(43, 107, 255, 0.18);
+    --nova-bubble: rgba(21, 240, 255, 0.10);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    height: 100%;
+    background: var(--bg-deep);
+    color: var(--text);
+    font-family: 'Rajdhani', sans-serif;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Texture de fond : leger halo radial */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(circle at 60% 45%, rgba(10, 42, 85, 0.35), transparent 60%),
+      radial-gradient(circle at 30% 80%, rgba(31, 224, 255, 0.05), transparent 50%);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app { display: flex; height: 100vh; position: relative; z-index: 1; }
+
+  /* ============ MENU LATERAL supprimé ============ */
+
+  /* ============ ZONE PRINCIPALE ============ */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    min-width: 0;
+  }
+
+  .topbar {
+    height: 52px;
+    display: flex;
+    align-items: center;
+    padding: 0 18px;
+    gap: 14px;
+    z-index: 10;
+    flex-shrink: 0;
+  }
+
+  .status {
+    font-size: 13px;
+    letter-spacing: 1px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .status .state {
+    color: var(--cyan);
+    font-weight: 600;
+    transition: color 0.5s ease;
+  }
+  /* Pastille d'etat : sa couleur indique en un coup d'oeil ce que fait Nova
+     (veille / ecoute = micro actif / reflexion / parole = micro coupe). */
+  .status .dot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--text-dim);
+    box-shadow: 0 0 8px currentColor;
+    transition: background 0.5s ease, box-shadow 0.5s ease;
+    flex-shrink: 0;
+  }
+  .status .dot.state-veille    { background: #5d7a8a; color: #5d7a8a; }
+  .status .dot.state-ecoute    { background: #2bff9e; color: #2bff9e; animation: dot-pulse 1.6s ease-in-out infinite; }
+  .status .dot.state-reflexion { background: #ffc24b; color: #ffc24b; animation: dot-pulse 0.9s ease-in-out infinite; }
+  .status .dot.state-parle     { background: #15f0ff; color: #15f0ff; }
+  @keyframes dot-pulse {
+    0%, 100% { opacity: 1;   transform: scale(1); }
+    50%      { opacity: 0.4; transform: scale(0.8); }
+  }
+
+  /* Zone de glisser (drag) pour deplacer la fenetre sans barre Windows */
+  .topbar-drag {
+    flex: 1;
+    height: 100%;
+    -webkit-app-region: drag;
+  }
+
+  /* Boutons fenetre (reduire / plein ecran / fermer) en haut a droite */
+  .window-controls {
+    display: flex;
+    gap: 6px;
+    -webkit-app-region: no-drag;
+  }
+  .win-btn {
+    width: 34px; height: 30px;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    transition: all 0.15s ease;
+  }
+  .win-btn:hover { background: rgba(31, 224, 255, 0.12); color: var(--cyan); }
+  .win-btn.close:hover { background: rgba(255, 70, 70, 0.25); color: #ff7070; }
+  .win-btn svg { width: 14px; height: 14px; }
+
+  /* ============ VISUALISEUR CENTRAL ============ */
+  .stage {
+    flex: 1;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  #visualizer {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+  }
+
+  /* ============ FLUX DE MESSAGES ============ */
+  .messages {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    max-height: 92%;
+    overflow-y: auto;
+    padding: 20px 18% 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    -webkit-mask-image: linear-gradient(to bottom, transparent, black 55%);
+    mask-image: linear-gradient(to bottom, transparent, black 55%);
+  }
+  .messages::-webkit-scrollbar { width: 5px; }
+  .messages::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+
+  .msg {
+    max-width: 78%;
+    padding: 11px 16px;
+    border-radius: 14px;
+    font-size: 15px;
+    line-height: 1.45;
+    letter-spacing: 0.3px;
+    animation: msg-in 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+    position: relative;
+    backdrop-filter: blur(8px);
+  }
+  .msg-text {
+    white-space: pre-wrap;   /* preserve les retours a la ligne du texte */
+    word-break: break-word;  /* coupe les mots trop longs plutot que deborder */
+  }
+  @keyframes msg-in {
+    from { opacity: 0; transform: translateY(12px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: var(--user-bubble);
+    border: 1px solid rgba(37, 99, 255, 0.35);
+    border-bottom-right-radius: 4px;
+    color: #dce8ff;
+  }
+  .msg.nova {
+    align-self: flex-start;
+    background: var(--nova-bubble);
+    border: 1px solid rgba(31, 224, 255, 0.28);
+    border-bottom-left-radius: 4px;
+    box-shadow: 0 0 20px rgba(31, 224, 255, 0.06);
+  }
+  .msg-label {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 9px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    opacity: 0.6;
+    margin-bottom: 4px;
+  }
+  .msg.user .msg-label { color: var(--blue); text-align: right; }
+  .msg.nova .msg-label { color: var(--cyan); }
+
+  /* ---- Rendu markdown dans les bulles Nova (puces, gras, retours ligne) ---- */
+  .msg-text ul, .msg-text ol { margin: 4px 0 4px 18px; }
+  .msg-text li { margin: 2px 0; }
+  .msg-text strong { color: var(--cyan-soft); font-weight: 600; }
+  .msg-text em { font-style: italic; opacity: 0.9; }
+  .msg-text code { font-family: 'Consolas', monospace; font-size: 13px;
+                   background: rgba(21,240,255,0.10); padding: 1px 5px; border-radius: 4px; }
+  .msg-text p { margin: 4px 0; }
+  .msg-text p:first-child { margin-top: 0; }
+  .msg-text p:last-child { margin-bottom: 0; }
+  /* Curseur clignotant pendant la revelation progressive */
+  .msg.streaming .msg-text::after {
+    content: '▍'; color: var(--cyan); opacity: 0.8;
+    animation: caret-blink 1s steps(1) infinite; margin-left: 1px;
+  }
+  @keyframes caret-blink { 50% { opacity: 0; } }
+
+  /* ---- Indicateur d'outil en cours ("⚙ ouverture de Chrome…") ---- */
+  .tool-chip {
+    display: none;
+    align-items: center; gap: 7px;
+    align-self: flex-start;
+    margin: 0 0 2px 2px;
+    padding: 5px 12px;
+    border-radius: 12px;
+    background: rgba(255, 194, 75, 0.12);
+    border: 1px solid rgba(255, 194, 75, 0.35);
+    color: #ffd98a;
+    font-size: 13px; letter-spacing: 0.3px;
+  }
+  .tool-chip.show { display: inline-flex; animation: msg-in 0.25s ease; }
+  .tool-chip .spin {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 2px solid rgba(255,217,138,0.35); border-top-color: #ffd98a;
+    animation: chip-spin 0.7s linear infinite;
+  }
+  @keyframes chip-spin { to { transform: rotate(360deg); } }
+
+  /* ---- Boutons utilitaires topbar (mute / recherche) ---- */
+  .win-btn.active { background: rgba(255, 70, 70, 0.22); color: #ff7d7d; }
+  .win-btn.active:hover { background: rgba(255, 70, 70, 0.30); color: #ff9a9a; }
+
+  /* ---- Barre de recherche dans l'historique ---- */
+  .searchbar {
+    display: none;
+    position: absolute; top: 52px; left: 50%; transform: translateX(-50%);
+    z-index: 20; width: 60%; max-width: 520px;
+    background: var(--bg-panel); border: 1px solid var(--line);
+    border-radius: 10px; padding: 8px 12px; backdrop-filter: blur(10px);
+    -webkit-app-region: no-drag;
+  }
+  .searchbar.show { display: block; }
+  .searchbar input {
+    width: 100%; background: transparent; border: none; outline: none;
+    color: var(--text); font-family: 'Rajdhani', sans-serif; font-size: 15px;
+  }
+  .searchbar input::placeholder { color: var(--text-dim); }
+  .msg mark { background: rgba(255, 217, 138, 0.35); color: #fff; border-radius: 3px; }
+  .msg.hidden-by-search { display: none; }
+
+  /* ---- Panneau de reglages ---- */
+  .settings-overlay {
+    display: none; position: absolute; inset: 0; z-index: 30;
+    background: rgba(2, 6, 10, 0.55); backdrop-filter: blur(2px);
+    align-items: center; justify-content: center; -webkit-app-region: no-drag;
+  }
+  .settings-overlay.show { display: flex; }
+  .settings-panel {
+    width: 420px; max-width: 90%;
+    background: var(--bg-panel); border: 1px solid var(--line);
+    border-radius: 14px; padding: 20px 22px; backdrop-filter: blur(14px);
+    box-shadow: 0 0 40px rgba(21, 240, 255, 0.08);
+  }
+  .settings-title {
+    font-family: 'Orbitron', sans-serif; font-size: 13px; letter-spacing: 3px;
+    color: var(--cyan); margin-bottom: 16px;
+  }
+  .settings-row { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; font-size: 14px; }
+  .settings-row > span { color: var(--text-dim); letter-spacing: 0.3px; }
+  .settings-row b { color: var(--cyan-soft); }
+  .settings-row input[type=text], .settings-row select {
+    background: rgba(0, 0, 0, 0.25); border: 1px solid var(--line); border-radius: 8px;
+    color: var(--text); padding: 8px 10px; font-family: 'Rajdhani', sans-serif;
+    font-size: 15px; outline: none;
+  }
+  .settings-row input[type=range] { accent-color: var(--cyan); }
+  .settings-actions { display: flex; align-items: center; gap: 10px; margin-top: 8px; }
+  .settings-msg { flex: 1; font-size: 13px; color: #2bff9e; }
+  .settings-btn {
+    border: 1px solid var(--cyan); background: rgba(21, 240, 255, 0.12); color: var(--cyan-soft);
+    padding: 8px 16px; border-radius: 8px; cursor: pointer; font-family: 'Rajdhani', sans-serif;
+    font-size: 14px; letter-spacing: 0.5px; transition: all 0.15s ease;
+  }
+  .settings-btn:hover { background: rgba(21, 240, 255, 0.22); }
+  .settings-btn.ghost { border-color: var(--line); background: transparent; color: var(--text-dim); }
+
+  /* ============ PANNEAUX (Nova change d'interface) ============
+     Meme mecanique que l'overlay des reglages : un hote generique + un
+     gabarit par genre de vue. Ajouter une vue = ajouter un gabarit. */
+  .panel-overlay {
+    display: none; position: absolute; inset: 0; z-index: 28;
+    background: rgba(2, 6, 10, 0.72); backdrop-filter: blur(3px);
+    align-items: center; justify-content: center; -webkit-app-region: no-drag;
+    padding: 26px;
+  }
+  .panel-overlay.show { display: flex; }
+  .panel-card {
+    width: 100%; max-width: 1120px; max-height: 100%;
+    display: flex; flex-direction: column;
+    background: var(--bg-panel); border: 1px solid var(--line);
+    border-radius: 16px; padding: 22px 26px; backdrop-filter: blur(16px);
+    box-shadow: 0 0 60px rgba(21, 240, 255, 0.10);
+  }
+  .panel-head { display: flex; align-items: flex-start; gap: 20px; flex-shrink: 0; }
+  .panel-eyebrow {
+    font-family: 'Orbitron', sans-serif; font-size: 10px; letter-spacing: 3px;
+    color: var(--text-dim); text-transform: uppercase;
+  }
+  .panel-title {
+    font-family: 'Orbitron', sans-serif; font-size: 26px; font-weight: 700;
+    color: #eafcff; margin-top: 4px; letter-spacing: 0.5px;
+  }
+  .panel-counters { margin-left: auto; display: flex; gap: 30px; text-align: center; }
+  .counter b {
+    display: block; font-family: 'Orbitron', sans-serif; font-size: 26px; font-weight: 700;
+    line-height: 1;
+  }
+  .counter span {
+    font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--text-dim);
+  }
+  .counter.c-pub b   { color: #ff4d6d; }
+  .counter.c-notif b { color: #2bff9e; }
+  .counter.c-perso b { color: #ffc24d; }
+
+  .panel-body { display: flex; gap: 18px; margin-top: 18px; min-height: 0; flex: 1; }
+  .panel-list { flex: 1.6; overflow-y: auto; padding-right: 4px; }
+  .panel-side { flex: 1; overflow-y: auto; min-width: 260px; }
+  .panel-list::-webkit-scrollbar, .panel-side::-webkit-scrollbar { width: 6px; }
+  .panel-list::-webkit-scrollbar-thumb, .panel-side::-webkit-scrollbar-thumb {
+    background: rgba(21, 240, 255, 0.18); border-radius: 3px;
+  }
+
+  /* Une ligne de mail */
+  .mail {
+    display: flex; align-items: flex-start; gap: 11px;
+    padding: 10px 12px; border-radius: 10px; margin-bottom: 5px;
+    border: 1px solid transparent; cursor: pointer;
+    transition: background 0.14s, border-color 0.14s;
+  }
+  .mail:hover { border-color: var(--line); }
+  .mail.cat-perso { background: rgba(255, 194, 77, 0.07); }
+  .mail.cat-notif { background: rgba(43, 255, 158, 0.06); }
+  .mail.cat-pub   { background: rgba(43, 107, 255, 0.10); }
+  .mail.marque    { background: rgba(255, 77, 109, 0.14); border-color: rgba(255,77,109,0.35); }
+  .mail-dot { width: 11px; height: 11px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+  .mail-main { flex: 1; min-width: 0; }
+  .mail-de { font-weight: 600; font-size: 14px; color: #dff6ff; }
+  .mail-de .pastille {
+    font-size: 9px; letter-spacing: 1.4px; text-transform: uppercase;
+    color: var(--text-dim); margin-left: 8px; font-weight: 400;
+  }
+  .mail-sujet { font-size: 13.5px; color: var(--cyan-soft); margin-top: 1px; }
+  .mail-extrait {
+    font-size: 12px; color: var(--text-dim); margin-top: 2px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mail-right { display: flex; flex-direction: column; align-items: flex-end; gap: 5px; flex-shrink: 0; }
+  .mail-heure { font-size: 11px; color: var(--text-dim); }
+  .mail-check {
+    width: 17px; height: 17px; border-radius: 5px; border: 1px solid rgba(255,77,109,0.5);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 12px; color: #ff4d6d; line-height: 1;
+  }
+  .mail-check.off { border-color: var(--line); color: transparent; }
+  .mail-nonlu { width: 6px; height: 6px; border-radius: 50%; background: var(--cyan); }
+
+  /* Colonne de droite */
+  .side-title {
+    font-family: 'Orbitron', sans-serif; font-size: 10px; letter-spacing: 2.5px;
+    color: var(--cyan); text-transform: uppercase; margin-bottom: 10px;
+  }
+  .side-card {
+    border: 1px solid var(--line); border-radius: 10px; padding: 11px 13px;
+    margin-bottom: 8px; background: rgba(0, 0, 0, 0.22);
+  }
+  .side-card b { color: #dff6ff; font-size: 13.5px; }
+  .side-card p { font-size: 12.5px; color: var(--text-dim); margin-top: 3px; line-height: 1.45; }
+  .side-card.danger { border-color: rgba(255, 77, 109, 0.35); }
+  .side-vide { font-size: 13px; color: var(--text-dim); font-style: italic; }
+
+  .panel-foot {
+    display: flex; align-items: center; gap: 11px; margin-top: 16px;
+    padding-top: 14px; border-top: 1px solid var(--line); flex-shrink: 0;
+  }
+  .panel-hint { flex: 1; font-size: 12.5px; color: var(--text-dim); }
+  .panel-hint kbd {
+    background: rgba(21,240,255,0.10); border: 1px solid var(--line); border-radius: 4px;
+    padding: 1px 6px; font-family: 'Rajdhani', sans-serif; color: var(--cyan-soft);
+  }
+  .panel-btn {
+    background: rgba(21, 240, 255, 0.14); border: 1px solid var(--cyan);
+    color: var(--cyan-soft); border-radius: 8px; padding: 8px 16px; cursor: pointer;
+    font-family: 'Rajdhani', sans-serif; font-size: 14px; letter-spacing: 0.4px;
+  }
+  .panel-btn:hover { background: rgba(21, 240, 255, 0.24); }
+  .panel-btn.ghost { border-color: var(--line); background: transparent; color: var(--text-dim); }
+  .panel-btn.danger { border-color: #ff4d6d; color: #ff8fa3; background: rgba(255,77,109,0.12); }
+  .panel-btn.danger:hover { background: rgba(255,77,109,0.22); }
+  .panel-btn[disabled] { opacity: 0.4; cursor: default; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ZONE PRINCIPALE -->
+  <div class="main">
+    <div class="topbar">
+      <div class="status"><span class="dot state-veille" id="stateDot"></span><span class="state" id="stateText">EN VEILLE</span></div>
+
+      <!-- Indicateur d'outil en cours -->
+      <div class="tool-chip" id="toolChip"><span class="spin"></span><span id="toolChipText"></span></div>
+
+      <!-- Zone de glisser pour deplacer la fenetre -->
+      <div class="topbar-drag"></div>
+
+      <!-- Controles fenetre (remplacent la barre Windows) -->
+      <div class="window-controls">
+        <button class="win-btn" id="muteBtn" onclick="toggleMute()" title="Couper le micro">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/>
+            <path d="M19 10v1a7 7 0 0 1-14 0v-1"/><line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+        </button>
+        <button class="win-btn" onclick="toggleSearch()" title="Rechercher (Ctrl+F)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+          </svg>
+        </button>
+        <button class="win-btn" onclick="openSettings()" title="Réglages">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+        <button class="win-btn" onclick="winMinimize()" title="Réduire">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="5" y1="12" x2="19" y2="12"/>
+          </svg>
+        </button>
+        <button class="win-btn" onclick="winToggleFullscreen()" title="Plein écran">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <rect x="5" y="5" width="14" height="14" rx="1"/>
+          </svg>
+        </button>
+        <button class="win-btn close" onclick="winClose()" title="Fermer">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Barre de recherche dans l'historique -->
+    <div class="searchbar" id="searchbar">
+      <input id="searchInput" type="text" placeholder="Rechercher dans la conversation…"
+             oninput="applySearch(this.value)" onkeydown="if(event.key==='Escape')toggleSearch()">
+    </div>
+
+    <!-- Panneau de reglages -->
+    <div class="settings-overlay" id="settingsOverlay" onclick="if(event.target===this)closeSettings()">
+      <div class="settings-panel">
+        <div class="settings-title">RÉGLAGES</div>
+        <label class="settings-row">
+          <span>Vitesse de la voix — <b id="spdVal">1.00</b>×</span>
+          <input type="range" id="setSpeed" min="0.5" max="1.6" step="0.05"
+                 oninput="document.getElementById('spdVal').textContent=(+this.value).toFixed(2)">
+        </label>
+        <label class="settings-row">
+          <span>Voix (Kokoro)</span>
+          <input type="text" id="setVoice" placeholder="ff_siwis">
+        </label>
+        <label class="settings-row">
+          <span>Modèle (cerveau)</span>
+          <select id="setMode">
+            <option value="fallback">Fallback — Groq puis Ollama</option>
+            <option value="groq">Groq uniquement</option>
+            <option value="ollama">Ollama uniquement</option>
+          </select>
+        </label>
+        <label class="settings-row">
+          <span>Micro — nom (redémarrage requis)</span>
+          <input type="text" id="setMic" placeholder="Réseau de microphones">
+        </label>
+        <div class="settings-actions">
+          <span class="settings-msg" id="settingsMsg"></span>
+          <button class="settings-btn ghost" onclick="closeSettings()">Fermer</button>
+          <button class="settings-btn" onclick="saveSettings()">Enregistrer</button>
+        </div>
+      </div>
+    </div>
+
+    
+    <!-- Hote generique de panneau : le contenu est injecte par uiShowPanel -->
+    <div class="panel-overlay" id="panelOverlay" onclick="if(event.target===this)uiHidePanel()">
+      <div class="panel-card" id="panelCard"></div>
+    </div>
+
+    <div class="stage">
+      <canvas id="visualizer"></canvas>
+
+      <div class="messages" id="messages"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ====================================================================
+//  ETAT GLOBAL
+// ====================================================================
+let isSpeaking = false;   // Nova est-elle en train de parler ?
+let speakLevel = 0;       // intensite (0 a 1), monte quand elle parle
+
+// ====================================================================
+//  MENU LATERAL
+// ====================================================================
+
+// ====================================================================
+//  CONTROLES FENETRE (remplacent la barre Windows en mode frameless)
+//  Appellent l'API Python exposee via pywebview.
+// ====================================================================
+function winMinimize() {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.minimize();
+}
+function winToggleFullscreen() {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.toggle_fullscreen();
+}
+function winClose() {
+  if (window.pywebview && window.pywebview.api) window.pywebview.api.close();
+}
+
+
+// ====================================================================
+//  MESSAGES
+// ====================================================================
+function escapeHtml(s) {
+  return (s || '').replace(/[&<>"']/g, c =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+// Rendu markdown MINIMAL et sûr (on échappe d'abord tout le HTML) :
+// **gras**, *italique*, `code`, listes à puces / numérotées, retours à la ligne.
+function renderMarkdown(src) {
+  const lines = (src || '').split('\n');
+  let html = '', inUl = false, inOl = false;
+  const inline = (t) => escapeHtml(t)
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*(?!\s)(.+?)\*/g, '$1<em>$2</em>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const closeLists = () => {
+    if (inUl) { html += '</ul>'; inUl = false; }
+    if (inOl) { html += '</ol>'; inOl = false; }
+  };
+  for (const raw of lines) {
+    const line = raw.trim();
+    let m;
+    if ((m = line.match(/^[-*•]\s+(.*)/))) {
+      if (!inUl) { closeLists(); html += '<ul>'; inUl = true; }
+      html += '<li>' + inline(m[1]) + '</li>';
+    } else if ((m = line.match(/^\d+[.)]\s+(.*)/))) {
+      if (!inOl) { closeLists(); html += '<ol>'; inOl = true; }
+      html += '<li>' + inline(m[1]) + '</li>';
+    } else if (line === '') {
+      closeLists();
+    } else {
+      closeLists();
+      html += '<p>' + inline(line) + '</p>';
+    }
+  }
+  closeLists();
+  return html;
+}
+
+function createBubble(role) {
+  const box = document.getElementById('messages');
+  const msg = document.createElement('div');
+  msg.className = 'msg ' + role;
+  const labelDiv = document.createElement('div');
+  labelDiv.className = 'msg-label';
+  labelDiv.textContent = role === 'user' ? 'VOUS' : 'NOVA';
+  const textDiv = document.createElement('div');
+  textDiv.className = 'msg-text';
+  msg.appendChild(labelDiv);
+  msg.appendChild(textDiv);
+  box.appendChild(msg);
+  box.scrollTop = box.scrollHeight;
+  return { msg, textDiv };
+}
+
+function setBubbleText(textDiv, role, text) {
+  textDiv.setAttribute('data-raw', text || '');   // pour la recherche
+  if (role === 'user') textDiv.textContent = text;          // pas de markdown côté utilisateur
+  else textDiv.innerHTML = renderMarkdown(text);            // markdown rendu côté Nova
+}
+
+function addMessage(role, text) {
+  const { textDiv } = createBubble(role);
+  setBubbleText(textDiv, role, text);
+}
+
+// Révélation progressive façon LLM : la bulle Nova se remplit mot par mot.
+let streamTimer = null;
+function streamMessage(role, text) {
+  if (role === 'user') { addMessage(role, text); return; }
+  if (streamTimer) { clearInterval(streamTimer); streamTimer = null; }
+  const box = document.getElementById('messages');
+  const { msg, textDiv } = createBubble('nova');
+  msg.classList.add('streaming');
+  const words = (text || '').split(/(\s+)/);   // conserve les espaces
+  let i = 0;
+  streamTimer = setInterval(() => {
+    i += 2;                                     // un mot + son espace par tick
+    setBubbleText(textDiv, 'nova', words.slice(0, i).join(''));
+    box.scrollTop = box.scrollHeight;
+    if (i >= words.length) {
+      clearInterval(streamTimer); streamTimer = null;
+      msg.classList.remove('streaming');
+      setBubbleText(textDiv, 'nova', text);
+    }
+  }, 55);
+}
+
+// ====================================================================
+//  ETAT VISUEL (veille / ecoute / parole)
+// ====================================================================
+// Etat courant de Nova + couleur cible du visualiseur.
+// Chaque etat a sa teinte : elle rend le mode lisible d'un coup d'oeil et
+// reflete l'etat du micro (ecoute = actif/vert, parole = coupe/cyan).
+let novaState = 'veille';
+const STATE_STYLES = {
+  veille:    { color: [93, 122, 138],  idlePulse: 0.00, spin: 0.45 },  // gris-bleu, calme
+  ecoute:    { color: [43, 255, 158],  idlePulse: 0.18, spin: 0.75 },  // vert : micro a l'ecoute
+  reflexion: { color: [255, 194, 75],  idlePulse: 0.30, spin: 1.60 },  // ambre : ca reflechit
+  parle:     { color: [21, 240, 255],  idlePulse: 0.00, spin: 1.10 },  // cyan : Nova parle
+};
+let stateColor = STATE_STYLES.veille.color.slice();  // couleur lissee (transition douce)
+
+function setState(txt) {
+  document.getElementById('stateText').textContent = txt;
+  // Deduit l'etat logique a partir du libelle envoye par Python
+  const t = (txt || '').toUpperCase();
+  let key = 'veille';
+  if (t.includes('ÉCOUTE') || t.includes('ECOUTE')) key = 'ecoute';
+  else if (t.includes('RÉFLEX') || t.includes('REFLEX')) key = 'reflexion';
+  else if (t.includes('PARLE')) key = 'parle';
+  else if (t.includes('VEILLE')) key = 'veille';
+  novaState = key;
+  // Met a jour la pastille
+  const dot = document.getElementById('stateDot');
+  if (dot) dot.className = 'dot state-' + key;
+}
+
+// ====================================================================
+//  CHAMP DE POINTS EN FOND (perspective + vagues)
+//  Plus petits vers le centre, ondulent en permanence,
+//  vagues plus amples quand Nova parle.
+// ====================================================================
+let dots = [];
+function buildDots() {
+  dots = [];
+  const R = RBASE;
+  // On etend bien au-dela du cercle pour couvrir tout l'ecran large (coins inclus).
+  const MAX_R = Math.max(W, H) * 0.8;
+  const RINGS = 24;
+  for (let r = 1; r <= RINGS; r++) {
+    const frac = r / RINGS;
+    const radius = frac * MAX_R;
+    const count = Math.floor(4 + frac * 40);  // reduit pour alleger le CPU
+    for (let i = 0; i < count; i++) {
+      const angle = (i / count) * Math.PI * 2 + r * 0.3;
+      dots.push({
+        baseAngle: angle,
+        baseRadius: radius,
+        frac,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+}
+
+function drawDots(ox, oy) {
+  for (let k = 0; k < dots.length; k++) {
+    const d = dots[k];
+    // Vague : ondulation radiale, plus ample quand Nova parle
+    const waveSpeed = 1.2 + speakLevel * 2.5;
+    const waveAmp = (3 + speakLevel * 22) * (0.3 + d.frac);
+    const wave = Math.sin(time * waveSpeed + d.frac * 8 + d.phase);
+    const radius = d.baseRadius + wave * waveAmp;
+
+    const x = ox + Math.cos(d.baseAngle) * radius;
+    const y = oy + Math.sin(d.baseAngle) * radius;
+
+    // Taille : petite au centre, plus grosse au bord (perspective)
+    const size = 0.4 + d.frac * 1.6 + speakLevel * 0.8;
+    // Luminosite : ondule aussi, plus vive a la parole
+    const bright = (0.12 + d.frac * 0.22 + speakLevel * 0.3)
+                 * (0.6 + 0.4 * (wave * 0.5 + 0.5));
+
+    ctx.beginPath();
+    ctx.arc(x, y, size, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(60, 180, 255, ${bright})`;
+    ctx.fill();
+  }
+}
+
+// ====================================================================
+//  VISUALISEUR : anneaux concentriques HUD (style Jarvis)
+//  Chaque anneau tourne a sa propre vitesse et dans son propre sens.
+//  L'ensemble pulse/vibre quand Nova parle.
+// ====================================================================
+const canvas = document.getElementById('visualizer');
+const ctx = canvas.getContext('2d');
+let W, H, cx, cy, RBASE;
+
+function resizeCanvas() {
+  const stage = document.querySelector('.stage');
+  const newW = stage.clientWidth;
+  const newH = stage.clientHeight;
+  // Evite les redimensionnements redondants (et les boucles avec ResizeObserver)
+  if (newW === W && newH === H) return;
+  W = newW;
+  H = newH;
+  canvas.width = W;
+  canvas.height = H;
+  cx = W / 2; cy = H / 2;
+  RBASE = Math.min(W, H) * 0.49;
+  if (typeof buildDots === 'function') buildDots();
+}
+window.addEventListener('resize', resizeCanvas);
+
+// Definition des anneaux. radius = fraction du rayon max.
+// type : 'arc' (arcs espaces), 'ticks' (graduations), 'segments' (gros blocs),
+//        'solid' (cercle plein fin), 'dashes' (pointilles fins)
+// dir  : sens de rotation (+1 ou -1), speed : vitesse
+const RING_DEFS = [
+  { radius: 0.96, type: 'solid',    dir:  1, speed: 0.05, lw: 1.0, alpha: 0.25 },
+  { radius: 0.90, type: 'arc',      dir: -1, speed: 0.22, lw: 2.5, alpha: 0.9, arcs: 3, gap: 0.22 },
+  { radius: 0.82, type: 'ticks',    dir:  1, speed: 0.10, lw: 1.5, alpha: 0.55, ticks: 90 },
+  { radius: 0.72, type: 'dashes',   dir: -1, speed: 0.35, lw: 2.0, alpha: 0.8, dashes: 40 },
+  { radius: 0.62, type: 'segments', dir:  1, speed: 0.15, lw: 6.0, alpha: 0.7, segs: 5, gap: 0.35 },
+  { radius: 0.52, type: 'arc',      dir: -1, speed: 0.45, lw: 2.0, alpha: 0.85, arcs: 2, gap: 0.4 },
+  { radius: 0.42, type: 'ticks',    dir:  1, speed: 0.28, lw: 1.2, alpha: 0.5, ticks: 60 },
+  { radius: 0.32, type: 'solid',    dir: -1, speed: 0.08, lw: 1.5, alpha: 0.6 },
+  { radius: 0.24, type: 'segments', dir:  1, speed: 0.55, lw: 4.0, alpha: 0.9, segs: 8, gap: 0.45 },
+];
+
+// Couleur de base (sans alpha) pour le glow neon.
+// Les anneaux pairs prennent la couleur de l'ETAT courant (veille/ecoute/
+// reflexion/parole), les impairs gardent un bleu constant : l'ensemble se
+// teinte selon ce que fait Nova tout en gardant de la profondeur.
+function glowColorFor(i) {
+  if (i % 2 === 0) {
+    return [Math.round(stateColor[0]), Math.round(stateColor[1]), Math.round(stateColor[2])];
+  }
+  return [70, 140, 255];
+}
+
+// Trace un chemin avec effet NEON : quelques passes de glow + coeur lumineux.
+// Le shadowBlur est PLAFONNE (et ne grimpe pas avec l'intensite) pour eviter
+// les ralentissements quand Nova parle : shadowBlur est l'operation la plus
+// couteuse de Canvas, la faire monter faisait laguer l'animation.
+function neonStroke(drawPath, rgb, baseWidth, intensity) {
+  const [r, g, b] = rgb;
+  // L'intensite joue surtout sur l'OPACITE (gratuit), pas sur le blur (couteux)
+  const passes = [
+    { w: baseWidth + 9, a: 0.10 * intensity, blur: 16 },
+    { w: baseWidth + 4, a: 0.22 * intensity, blur: 8 },
+    { w: baseWidth,     a: 0.90,             blur: 4 },   // coeur vif
+    { w: Math.max(0.5, baseWidth - 1), a: 1, blur: 0 },   // surbrillance blanche
+  ];
+  for (let idx = 0; idx < passes.length; idx++) {
+    const p = passes[idx];
+    ctx.beginPath();
+    drawPath();
+    const isCore = idx === passes.length - 1;
+    ctx.strokeStyle = isCore
+      ? `rgba(${Math.min(255,r+120)}, ${Math.min(255,g+60)}, 255, ${p.a})`
+      : `rgba(${r}, ${g}, ${b}, ${p.a})`;
+    ctx.lineWidth = p.w;
+    ctx.shadowBlur = p.blur;
+    ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.9)`;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+}
+
+// Niveaux audio par bande de frequence (0 a 1).
+// Alimentes par le vrai son de Nova une fois branche a l'agent.
+// En attendant, simules de maniere realiste quand isSpeaking est vrai.
+const NUM_BANDS = 32;
+let audioLevels = new Array(NUM_BANDS).fill(0);
+
+// Niveau audio reel envoye par Python (0..1) pendant que Nova parle.
+// Pilote l'amplitude globale ; la forme par bande reste generee localement
+// pour garder un aspect "intonation" detaille.
+let realAudioLevel = 0;
+
+function updateSimulatedAudio() {
+  // Amplitude pilotee par le vrai son si dispo, sinon par isSpeaking
+  const drive = realAudioLevel > 0.001 ? realAudioLevel : (isSpeaking ? 0.5 : 0);
+  for (let b = 0; b < NUM_BANDS; b++) {
+    let target = 0;
+    if (drive > 0.001) {
+      const t = time;
+      const shape = Math.abs(
+        Math.sin(t * 8 + b * 0.5) * 0.5 +
+        Math.sin(t * 13 + b * 1.1) * 0.3 +
+        Math.sin(t * 21 + b * 0.3) * 0.2
+      );
+      target = shape * drive * 1.6;   // l'amplitude suit le vrai son
+    }
+    audioLevels[b] += (target - audioLevels[b]) * 0.3;
+  }
+  // Le niveau reel redescend doucement (si Python arrete d'envoyer)
+  realAudioLevel *= 0.92;
+}
+
+// Renvoie le niveau audio interpole pour un angle donne (0..2PI)
+function levelAtAngle(angle) {
+  const norm = (angle % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  const pos = (norm / (Math.PI * 2)) * NUM_BANDS;
+  const i = Math.floor(pos) % NUM_BANDS;
+  const j = (i + 1) % NUM_BANDS;
+  const frac = pos - Math.floor(pos);
+  return audioLevels[i] * (1 - frac) + audioLevels[j] * frac;
+}
+
+let time = 0;
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  const style = STATE_STYLES[novaState] || STATE_STYLES.veille;
+
+  // Transition douce de la couleur du visualiseur vers la couleur de l'etat
+  for (let c = 0; c < 3; c++) {
+    stateColor[c] += (style.color[c] - stateColor[c]) * 0.06;
+  }
+  // La vitesse d'animation depend de l'etat (reflexion = plus rapide, veille = lent)
+  time += 0.016 * style.spin;
+
+  // Intensite globale : suit le vrai son si dispo, sinon l'etat isSpeaking.
+  // En ecoute/reflexion, un leger "pouls" respirant anime les anneaux meme
+  // sans parole -> on voit que Nova est vivante et a l'ecoute.
+  const idle = style.idlePulse * (0.5 + 0.5 * Math.sin(time * 2.2));
+  const drive = realAudioLevel > 0.001 ? realAudioLevel
+              : (isSpeaking ? 1 : idle);
+  speakLevel += (drive - speakLevel) * 0.12;
+
+  updateSimulatedAudio();
+
+  const R = RBASE;
+  // Centre fixe (plus de tremblement)
+  const ox = cx;
+  const oy = cy;
+
+  // Halo central qui s'intensifie a la parole
+  const halo = ctx.createRadialGradient(ox, oy, 0, ox, oy, R * 0.7);
+  halo.addColorStop(0, `rgba(21, 240, 255, ${0.10 + speakLevel * 0.22})`);
+  halo.addColorStop(0.5, `rgba(43, 107, 255, ${0.05 + speakLevel * 0.10})`);
+  halo.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, H);
+
+  // Champ de points en fond (derriere les anneaux)
+  drawDots(ox, oy);
+
+  RING_DEFS.forEach((ring, i) => {
+    const baseRad = ring.radius * R * 0.92;
+    const rot = time * ring.speed * ring.dir;
+    const intensity = 0.6 + speakLevel * 0.7;  // glow plus fort quand elle parle
+    const rgb = glowColorFor(i);
+
+    // Amplitude de deformation audio pour cet anneau
+    const audioAmp = R * 0.10 * speakLevel * (ring.react ?? 1);
+
+    if (ring.type === 'solid') {
+      neonStroke(() => {
+        const STEPS = 120;
+        for (let s = 0; s <= STEPS; s++) {
+          const ang = (s / STEPS) * Math.PI * 2;
+          const lvl = levelAtAngle(ang + rot);
+          const rad = baseRad + lvl * audioAmp;
+          const x = ox + Math.cos(ang) * rad;
+          const y = oy + Math.sin(ang) * rad;
+          if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+      }, rgb, ring.lw, intensity);
+
+    } else if (ring.type === 'arc') {
+      const n = ring.arcs;
+      const arcLen = (Math.PI * 2 / n) * (1 - ring.gap);
+      // Tous les arcs de l'anneau dans UN seul trace neon
+      neonStroke(() => {
+        for (let a = 0; a < n; a++) {
+          const start = rot + (a / n) * Math.PI * 2;
+          const STEPS = 40;
+          for (let s = 0; s <= STEPS; s++) {
+            const ang = start + (s / STEPS) * arcLen;
+            const lvl = levelAtAngle(ang);
+            const rad = baseRad + lvl * audioAmp;
+            const x = ox + Math.cos(ang) * rad;
+            const y = oy + Math.sin(ang) * rad;
+            if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+          }
+        }
+      }, rgb, ring.lw, intensity);
+
+    } else if (ring.type === 'ticks') {
+      const n = ring.ticks;
+      // Toutes les graduations dans UN seul trace neon (performance)
+      neonStroke(() => {
+        for (let t = 0; t < n; t++) {
+          const ang = rot + (t / n) * Math.PI * 2;
+          const lvl = levelAtAngle(ang);
+          const tickLen = R * 0.018 + lvl * audioAmp * 0.6;
+          const x1 = ox + Math.cos(ang) * (baseRad - tickLen);
+          const y1 = oy + Math.sin(ang) * (baseRad - tickLen);
+          const x2 = ox + Math.cos(ang) * (baseRad + tickLen);
+          const y2 = oy + Math.sin(ang) * (baseRad + tickLen);
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+        }
+      }, rgb, ring.lw, intensity * 0.7);
+
+    } else if (ring.type === 'dashes') {
+      const n = ring.dashes;
+      const dashLen = (Math.PI * 2 / n) * 0.5;
+      // Tous les pointilles dans UN seul trace neon (performance)
+      neonStroke(() => {
+        for (let d = 0; d < n; d++) {
+          const start = rot + (d / n) * Math.PI * 2;
+          const lvl = levelAtAngle(start);
+          const rad = baseRad + lvl * audioAmp;
+          ctx.moveTo(ox + Math.cos(start) * rad, oy + Math.sin(start) * rad);
+          ctx.arc(ox, oy, rad, start, start + dashLen);
+        }
+      }, rgb, ring.lw, intensity);
+
+    } else if (ring.type === 'segments') {
+      const n = ring.segs;
+      const segLen = (Math.PI * 2 / n) * (1 - ring.gap);
+      // Tous les segments dans UN seul trace neon
+      neonStroke(() => {
+        for (let s = 0; s < n; s++) {
+          const start = rot + (s / n) * Math.PI * 2;
+          const lvl = levelAtAngle(start);
+          const rad = baseRad + lvl * audioAmp;
+          ctx.moveTo(ox + Math.cos(start) * rad, oy + Math.sin(start) * rad);
+          ctx.arc(ox, oy, rad, start, start + segLen);
+        }
+      }, rgb, ring.lw, intensity);
+    }
+  });
+
+  ctx.shadowBlur = 0;
+
+  // ---- Texte "N.O.V.A" au centre, avec glow neon ----
+  const fontSize = RBASE * 0.086;
+  ctx.font = `700 ${fontSize}px Orbitron, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const textGlow = 0.6 + speakLevel * 0.4;
+  ctx.shadowColor = `rgba(40, 245, 255, ${textGlow})`;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = `rgba(40, 245, 255, ${0.85})`;
+  ctx.fillText('N.O.V.A', cx, cy);
+  ctx.shadowBlur = 5;
+  ctx.fillStyle = `rgba(190, 250, 255, ${0.95})`;
+  ctx.fillText('N.O.V.A', cx, cy);
+  ctx.shadowBlur = 0;
+
+  requestAnimationFrame(draw);
+}
+
+// ====================================================================
+//  API EXPOSEE A PYTHON (via le pont pywebview)
+//  L'agent appelle ces fonctions pour piloter l'interface en temps reel.
+// ====================================================================
+window.uiAddMessage = function(role, text) {
+  addMessage(role === 'user' ? 'user' : 'nova', text);
+};
+window.uiStreamMessage = function(role, text) {
+  streamMessage(role === 'user' ? 'user' : 'nova', text);
+};
+
+// --- Streaming REEL des tokens (le texte arrive du modele au fur et a mesure) ---
+let liveBubble = null;
+window.uiStreamStart = function(role) {
+  if (streamTimer) { clearInterval(streamTimer); streamTimer = null; }
+  const { msg, textDiv } = createBubble('nova');
+  msg.classList.add('streaming');
+  liveBubble = { msg, textDiv, buf: '' };
+};
+window.uiStreamDelta = function(text) {
+  if (!liveBubble) window.uiStreamStart('nova');
+  liveBubble.buf += (text || '');
+  setBubbleText(liveBubble.textDiv, 'nova', liveBubble.buf);
+  const box = document.getElementById('messages');
+  box.scrollTop = box.scrollHeight;
+};
+window.uiStreamEnd = function(finalText) {
+  if (!liveBubble) { if (finalText) addMessage('nova', finalText); return; }
+  liveBubble.msg.classList.remove('streaming');
+  setBubbleText(liveBubble.textDiv, 'nova', (finalText != null && finalText !== '') ? finalText : liveBubble.buf);
+  liveBubble = null;
+};
+window.uiSetState = function(text) {
+  setState(text);
+};
+window.uiSetTool = function(text) {
+  const chip = document.getElementById('toolChip');
+  const t = document.getElementById('toolChipText');
+  if (!chip || !t) return;
+  if (text) { t.textContent = text; chip.classList.add('show'); }
+  else chip.classList.remove('show');
+};
+// Transcription partielle en direct : bulle utilisateur provisoire (semi-transparente)
+let partialBubble = null;
+window.uiSetPartial = function(text) {
+  if (!text) {
+    if (partialBubble) { partialBubble.msg.remove(); partialBubble = null; }
+    return;
+  }
+  if (!partialBubble) {
+    const b = createBubble('user');
+    b.msg.style.opacity = '0.55';
+    partialBubble = b;
+  }
+  partialBubble.textDiv.textContent = text;
+  const box = document.getElementById('messages');
+  box.scrollTop = box.scrollHeight;
+};
+window.uiSetMuted = function(on) {
+  const b = document.getElementById('muteBtn');
+  if (!b) return;
+  b.classList.toggle('active', !!on);
+  b.title = on ? 'Micro coupé — cliquer pour réactiver' : 'Couper le micro';
+};
+window.uiSetSpeaking = function(on) {
+  isSpeaking = !!on;
+  if (!on) realAudioLevel = 0;
+};
+window.uiSetAudioLevel = function(level) {
+  // Recoit le vrai niveau audio de Nova (0..1) -> anime les lignes
+  realAudioLevel = Math.max(0, Math.min(1, level));
+  isSpeaking = realAudioLevel > 0.01;
+};
+
+// ====================================================================
+//  CONTROLES : mute micro + recherche historique
+// ====================================================================
+function toggleMute() {
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.toggle_mute)
+    window.pywebview.api.toggle_mute();
+}
+function toggleSearch() {
+  const bar = document.getElementById('searchbar');
+  const show = !bar.classList.contains('show');
+  bar.classList.toggle('show', show);
+  if (show) setTimeout(() => document.getElementById('searchInput').focus(), 30);
+  else { document.getElementById('searchInput').value = ''; applySearch(''); }
+}
+function applySearch(q) {
+  q = (q || '').trim().toLowerCase();
+  document.querySelectorAll('#messages .msg').forEach(msg => {
+    const td = msg.querySelector('.msg-text');
+    if (!td) return;
+    const raw = (td.getAttribute('data-raw') || td.textContent || '').toLowerCase();
+    msg.classList.toggle('hidden-by-search', !!q && !raw.includes(q));
+  });
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') { e.preventDefault(); toggleSearch(); }
+  if (e.key === 'Escape') closeSettings();
+});
+
+// ====================================================================
+//  PANNEAU DE REGLAGES
+// ====================================================================
+function openSettings() {
+  const ov = document.getElementById('settingsOverlay');
+  document.getElementById('settingsMsg').textContent = '';
+  ov.classList.add('show');
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.get_settings) {
+    window.pywebview.api.get_settings().then(s => {
+      if (!s) return;
+      const spd = +(s.tts_speed || 1.0);
+      document.getElementById('setSpeed').value = spd;
+      document.getElementById('spdVal').textContent = spd.toFixed(2);
+      document.getElementById('setVoice').value = s.voice || '';
+      document.getElementById('setMode').value = s.llm_mode || 'fallback';
+      document.getElementById('setMic').value = s.mic_name || '';
+    }).catch(() => {});
+  }
+}
+function closeSettings() {
+  document.getElementById('settingsOverlay').classList.remove('show');
+}
+function saveSettings() {
+  const payload = {
+    tts_speed: parseFloat(document.getElementById('setSpeed').value),
+    voice: document.getElementById('setVoice').value.trim(),
+    llm_mode: document.getElementById('setMode').value,
+    mic_name: document.getElementById('setMic').value.trim(),
+  };
+  const msg = document.getElementById('settingsMsg');
+  msg.style.color = '#2bff9e';
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.save_settings) {
+    window.pywebview.api.save_settings(payload).then(r => {
+      if (r && r.ok) msg.textContent = r.restart ? 'Enregistré (micro : redémarre Nova).' : 'Enregistré ✓';
+      else { msg.style.color = '#ff7d7d'; msg.textContent = 'Échec de l’enregistrement.'; }
+    }).catch(() => { msg.style.color = '#ff7d7d'; msg.textContent = 'Erreur.'; });
+  } else {
+    msg.style.color = '#ff7d7d';
+    msg.textContent = 'Interface non connectée.';
+  }
+}
+
+// Detecte si on tourne dans pywebview (agent branche) ou en navigateur (demo)
+const IS_EMBEDDED = navigator.userAgent.toLowerCase().includes('edg') &&
+                    window.location.protocol.startsWith('http');
+
+// ====================================================================
+//  INIT
+// ====================================================================
+resizeCanvas();
+draw();
+
+// Messages d'exemple uniquement en mode demo (navigateur),
+// pas quand l'agent reel est branche.
+addMessage('nova', "Bonjour, je suis Nova. Comment puis-je t'aider ?");
+
+/* ==========================================================================
+   PANNEAUX — Nova adopte une interface differente selon la demande.
+
+   uiShowPanel(genre, jsonDonnees) choisit un GABARIT. Ajouter une vue
+   (agenda, etat systeme, resultats de recherche) = ajouter une entree dans
+   GABARITS, rien d'autre a modifier ni ici ni cote Python.
+
+   La selection (cases cochees) est lisible depuis Python via
+   uiPanelSelection() : tu ajustes a la souris, tu valides a la voix.
+   ========================================================================== */
+let panelEtat = { genre: null, donnees: null, selection: new Set() };
+
+function esc(t) {
+  return String(t == null ? '' : t)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function heureCourte(dateBrute) {
+  if (!dateBrute) return '';
+  const d = new Date(dateBrute);
+  if (isNaN(d)) {                       // en-tete Date non standard : on extrait
+    const m = String(dateBrute).match(/(\d{1,2}):(\d{2})/);
+    return m ? `${m[1].padStart(2, '0')}:${m[2]}` : '';
+  }
+  return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+}
+
+const COULEURS = { perso: '#ffc24d', notif: '#2bff9e', pub: '#3d7bff' };
+const LIBELLE  = { perso: 'perso', notif: 'notification', pub: 'publicité' };
+
+/* ---- Gabarit : compte rendu des mails ---- */
+function gabaritMailBriefing(d) {
+  const mails = d.mails || [];
+  const r = d.resume || {};
+  const aTrier = mails.filter(m => m.supprimable);
+  const importants = mails.filter(m => m.categorie === 'perso');
+
+  panelEtat.selection = new Set(aTrier.map(m => m.cle));   // tout coche par defaut
+
+  // Le badge de compte n'apparait que si PLUSIEURS boites sont fusionnees :
+  // inutile de repeter l'adresse sur chaque ligne quand il n'y en a qu'une.
+  const multi = (d.comptes || 1) > 1;
+  const lignes = mails.map(m => {
+    const coche = m.supprimable ? 'checked' : 'off';
+    // C'est le DOMAINE qui distingue les boites : deux adresses peuvent partager
+    // la meme partie locale (prenom.nom@laposte.net et prenom.nom@gmail.com).
+    const boite = multi && m.compte
+      ? `<span class="pastille">${esc((m.compte.split('@')[1] || '').split('.')[0])}</span>` : '';
+    return `
+      <div class="mail cat-${esc(m.categorie)} ${m.supprimable ? 'marque' : ''}"
+           data-cle="${esc(m.cle)}" ${m.supprimable ? 'onclick="uiBasculer(this)"' : ''}>
+        <span class="mail-dot" style="background:${COULEURS[m.categorie] || '#3d7bff'}"></span>
+        <div class="mail-main">
+          <div class="mail-de">${esc(m.de)}<span class="pastille">${esc(LIBELLE[m.categorie] || '')}</span>${boite}</div>
+          <div class="mail-sujet">${esc(m.sujet)}</div>
+          <div class="mail-extrait">${esc(m.extrait)}</div>
+        </div>
+        <div class="mail-right">
+          <span class="mail-heure">${esc(heureCourte(m.date))}</span>
+          ${m.non_lu ? '<span class="mail-nonlu"></span>' : ''}
+          ${m.supprimable ? `<span class="mail-check ${coche === 'off' ? 'off' : ''}">✓</span>` : ''}
+        </div>
+      </div>`;
+  }).join('');
+
+  const cartes = importants.length
+    ? importants.map(m => `
+        <div class="side-card">
+          <b>${esc(m.de)}</b>
+          <p>${esc(m.sujet)}</p>
+          <p style="color:var(--cyan-soft)">${esc(m.resume_ia || m.extrait)}</p>
+        </div>`).join('')
+    : '<div class="side-vide">Rien qui demande une réponse.</div>';
+
+  const aSupprimer = aTrier.length;
+  return `
+    <div class="panel-head">
+      <div>
+        <div class="panel-eyebrow">Boîte de réception — ${esc(d.compte || '')}</div>
+        <div class="panel-title">${esc(d.titre || (r.total + ' mails'))}</div>
+      </div>
+      <div class="panel-counters">
+        <div class="counter c-pub"><b>${r.pub || 0}</b><span>publicités</span></div>
+        <div class="counter c-notif"><b>${r.notif || 0}</b><span>notifications</span></div>
+        <div class="counter c-perso"><b>${r.perso || 0}</b><span>personnels</span></div>
+      </div>
+    </div>
+    <div class="panel-body">
+      <div class="panel-list">${lignes || '<div class="side-vide">Boîte vide.</div>'}</div>
+      <div class="panel-side">
+        <div class="side-title">À regarder</div>
+        ${cartes}
+        ${aSupprimer ? `
+          <div class="side-title" style="margin-top:18px">Proposé au tri</div>
+          <div class="side-card danger">
+            <b>${aSupprimer} publicité${aSupprimer > 1 ? 's' : ''}</b>
+            <p>Départ vers la Corbeille, récupérable. Rien n'est effacé
+               définitivement, et aucun mail transactionnel n'est proposé.</p>
+          </div>` : ''}
+      </div>
+    </div>
+    <div class="panel-foot">
+      <div class="panel-hint">
+        Clique une ligne rouge pour l'exclure du tri, ou dis <kbd>vas-y</kbd> à Nova.
+      </div>
+      <button class="panel-btn ghost" onclick="uiHidePanel()">Fermer</button>
+      ${aSupprimer ? `<button class="panel-btn danger" id="panelGo"
+          onclick="uiPanelAction('mail_cleanup')">Mettre à la corbeille (<span id="panelN">${aSupprimer}</span>)</button>` : ''}
+    </div>`;
+}
+
+const GABARITS = { mail_briefing: gabaritMailBriefing };
+
+window.uiShowPanel = function (genre, jsonDonnees) {
+  let d = {};
+  try { d = JSON.parse(jsonDonnees || '{}'); } catch (e) { d = {}; }
+  const gabarit = GABARITS[genre];
+  if (!gabarit) { console.warn('Panneau inconnu :', genre); return; }
+  panelEtat.genre = genre;
+  panelEtat.donnees = d;
+  document.getElementById('panelCard').innerHTML = gabarit(d);
+  document.getElementById('panelOverlay').classList.add('show');
+};
+
+window.uiHidePanel = function () {
+  document.getElementById('panelOverlay').classList.remove('show');
+  panelEtat.genre = null;
+};
+
+/* Coche / decoche une ligne et met a jour le compteur du bouton. */
+window.uiBasculer = function (el) {
+  const cle = el.dataset.cle;
+  const marque = el.classList.toggle('marque');
+  const check = el.querySelector('.mail-check');
+  if (check) check.classList.toggle('off', !marque);
+  if (marque) panelEtat.selection.add(cle); else panelEtat.selection.delete(cle);
+  const n = document.getElementById('panelN');
+  if (n) n.textContent = panelEtat.selection.size;
+  const go = document.getElementById('panelGo');
+  if (go) go.disabled = panelEtat.selection.size === 0;
+};
+
+/* Lue depuis Python : permet de valider A LA VOIX une selection ajustee a la SOURIS. */
+window.uiPanelSelection = function () {
+  return JSON.stringify(Array.from(panelEtat.selection));
+};
+
+/* Bouton du panneau -> Python (meme mecanique que les reglages). */
+window.uiPanelAction = function (action) {
+  const ids = Array.from(panelEtat.selection);
+  if (!ids.length) return;
+  const go = document.getElementById('panelGo');
+  if (go) { go.disabled = true; go.textContent = 'En cours…'; }
+  try {
+    window.pywebview.api.panel_action(action, ids).then(function (res) {
+      uiHidePanel();
+      if (res && res.message) window.uiAddMessage('nova', res.message);
+    });
+  } catch (e) { console.warn('panel_action indisponible', e); }
+};
+
+</script>
+</body>
+</html>

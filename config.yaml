@@ -1,0 +1,287 @@
+# =====================================================================
+#  Configuration de l'agent vocal "Nova"
+# =====================================================================
+
+# Nom de l'agent. Choisis un nom court et net pour une bonne detection.
+agent_name: "Nova"
+
+# Affiche / masque la fenetre de Nova (elle continue de tourner en arriere-plan).
+hotkey: "alt+j"
+
+# Reveille / endort Nova sans passer par le wake word. INDISPENSABLE si tu mets
+# wake.enabled a false : sans ce raccourci, Nova ne pourrait plus se reveiller.
+wake_hotkey: "ctrl+alt+n"
+
+# Coupe la parole de Nova en cours. C'etait "escape" en dur : un hook clavier
+# GLOBAL, donc declenche dans toutes tes applications (jeux, Blender, dialogues).
+# Mets "escape" si tu preferes l'ancien comportement.
+cancel_hotkey: "ctrl+alt+space"
+
+# Routeur d'intentions LOCAL : heure, volume, media, batterie et liste de taches
+# repondus sans appel au LLM (reponse instantanee, zero token). Ce reglage etait
+# deja actif dans le code mais absent d'ici. false = tout passe par le LLM.
+fast_intents: true
+
+# Phrase dite quand Nova se reveille apres le wake word
+wake_response: "Good to see you again, Breizhimic."   # premier son entendu : en anglais aussi
+
+# Delai (secondes) apres que Nova a parle, avant de relancer l'ecoute.
+# Evite que Nova s'entende elle-meme et detecte son propre audio.
+# Augmente si elle se reveille encore sur sa propre voix.
+post_speech_delay: 1.0
+
+# Demarrer en arriere-plan (fenetre cachee). Mets true pour le demarrage auto du PC.
+# Tu rouvres la fenetre avec Alt+J ou un clic sur l'icone dans la barre des taches.
+start_hidden: true
+
+# Proactivite : Nova te previent d'elle-meme (rappels d'agenda a venir...) par
+# une notification Windows + un message dans l'interface. false pour desactiver.
+proactivity: true
+
+# --- Barge-in : couper Nova a la voix pendant qu'elle parle ---
+# DESACTIVE par defaut. Sans annulation d'echo, la voix de Nova peut se
+# declencher elle-meme si elle sort sur des haut-parleurs : a activer surtout
+# si tu ecoutes au casque.
+# Depuis le correctif, le barge-in est COMPATIBLE avec tts.pipeline : tu n'as
+# plus a choisir entre l'interruption vocale et la latence minimale.
+barge_in:
+  # Tu coupes Nova en lui parlant pendant qu'elle parle. Seule TA voix compte :
+  # empreinte vocale (Alkove Focus + Timbre), donc utilisable sur haut-parleurs.
+  # Coupure ~0,5 a 2 s apres le debut de ta phrase, et ta phrase n'est pas perdue.
+  # Prerequis : python enroll_voice.py (ecrit voice_profile.json, sur le micro
+  # que Nova utilise). Sans empreinte, le barge-in se DESACTIVE tout seul (log
+  # [BARGE]) : le VAD seul couperait Nova sur son propre echo.
+  enabled: true
+  profile: "voice_profile.json"
+  # Au CASQUE seulement : couper sur n'importe quelle parole (VAD seul, sans
+  # empreinte). Sur haut-parleurs, Nova se couperait elle-meme.
+  casque: false
+  threshold: 0.85        # mode casque : seuil VAD
+  min_speech_ms: 400     # mode casque : duree de parole avant de couper
+  # DIAGNOSTIC : garde l'audio de chaque surveillance dans essais_alkove/barge/
+  # (ta voix + celle de Nova, ignore par git) pour la rejouer hors ligne.
+  # Actif le temps de regler le barge-in ; a remettre a false ensuite.
+  debug_audio: false
+
+# --- Acces aux fichiers ---
+files:
+  # Dossiers en lecture + ecriture (chemins absolus).
+  # "~" = ton dossier utilisateur. Les chemins inexistants sont ignores.
+  # Documents : on tente les deux emplacements (OneDrive ou local).
+  read_write:
+    - "~/OneDrive/Documents"
+    - "~/Documents"
+  # Dossiers en lecture seule (ex: captures d'ecran)
+  read_only:
+    - "~/Pictures"
+    - "~/OneDrive/Pictures"
+    - "~/Pictures/Screenshots"
+    - "~/OneDrive/Images/Captures d'écran"
+
+# --- Reveil par la voix (wake word) ---
+wake:
+  enabled: true
+  # Mots declencheurs qui peuvent preceder le nom (hey, salut, ok...)
+  triggers: ["hey", "salut", "ok", "okay", "bonjour", "eh", "et"]
+  # Variantes de transcription du nom (Whisper deforme parfois).
+  # Ajoute ici ce que tu vois apparaitre dans [VEILLE] entendu: ...
+  variants: ["nova", "no va", "nofa", "nowa", "novah", "noba", "novaa", "innova",
+             "novae", "novar", "novas", "nousva", "nous va", "nouva", "nouval",
+             "noval", "novva", "nowva", "nauva", "noova", "lova", "lovah", "louva",
+             "nowah", "nova va"]
+
+# --- Microphone ---
+# Selection ROBUSTE : on ne se fie plus a l'index (il change quand un casque/
+# peripherique Bluetooth apparait). On cherche par NOM + API WASAPI.
+mic:
+  device: null                        # index numerique optionnel (fragile) ; null = auto par nom
+  name: ""           # sous-chaine du nom du micro a chercher (vide = micro par defaut)
+  prefer_wasapi: true                 # privilegie l'entree WASAPI (stable pour l'archi Nova)
+
+# --- Reconnaissance vocale (Speech-to-Text) ---
+stt:
+  # large-v3-turbo depuis le 25/10. Banc sur tes 26 enregistrements (125 s,
+  # un processus par modele) : 0,30-0,38 s par phrase contre 0,56 s, 5,2 %
+  # d'erreurs de mots contre 9,0 %, 2,1 Go de VRAM contre 3,9. Retour : "large-v3".
+  model: "large-v3-turbo"
+  language: "fr"
+  device: "cuda"
+  compute_type: "float16"
+  # STT a deux vitesses : modele leger pour la VEILLE (detecter le wake word),
+  # large-v3-turbo pour la conversation. Vide = meme modele partout.
+  wake_model: "small"
+  # Reduction de bruit avant transcription (pip install noisereduce). false = off.
+  denoise: false
+  # STT PARTIEL : afficher la transcription en direct pendant que tu parles
+  # (utilise le modele rapide de veille). Un peu plus de charge GPU. false = off.
+  partial: true
+  # Biais de vocabulaire : oriente Whisper vers ces mots (wake word + noms
+  # d'apps/dossiers/prenom mieux reconnus). Ajoute tes mots recurrents.
+  # « météo » : Whisper a entendu « méthode », et la question est partie en
+  # recherche web au lieu de get_weather.
+  initial_prompt: "Nova, ESILV, Breizhimic, météo, Chrome, VS Code, Opera GX, Spotify, YouTube, Blender, Unity."
+
+# --- Detection de parole (Voice Activity Detection) ---
+# VAD neuronal Silero (ONNX). Le modele distingue vraiment parole/silence,
+# donc on peut baisser silence_ms sans risque de couper une phrase hesitante.
+vad:
+  threshold: 0.5           # seuil d'entree en parole (0-1). Monte si bruit ambiant.
+  threshold_release: 0.35  # hysteresis : seuil de sortie, evite le clignotement
+  # Silence avant de valider la fin de phrase (1400, puis 700, puis 600).
+  # Mesure sur tes enregistrements : ta pause ENTRE deux phrases dure 544 ms
+  # (ma_voix.wav). A 500, Nova couperait la demande en deux et repondrait a la
+  # moitie. 600 (576 ms effectifs, fenetres de 32 ms) garde la phrase entiere et
+  # fait gagner 100 ms a chaque tour. Garde-fou : tests/test_vad_silence.py.
+  silence_ms: 600
+  min_speech_ms: 250       # duree mini pour qu'un son compte comme parole (filtre les bruits)
+  pre_roll_ms: 300         # audio garde AVANT le declenchement (ne coupe pas la 1re syllabe)
+  max_utterance_ms: 20000  # coupe de securite pour une phrase interminable
+
+# --- Synthese vocale (Text-to-Speech) ---
+tts:
+  backend: "kokoro"
+  # Voix ANGLAISE, sortie anglaise. Kokoro n'a qu'UNE voix francaise sur 50
+  # (ff_siwis, corpus reduit) contre 20 en anglais americain : le francais y est
+  # au plafond quel que soit le reglage. Essai comparatif : python essai_voix.py
+  # Repasser en francais = voice "ff_siwis" + kokoro_lang "fr-fr" + les prompts
+  # de brain.py (chercher "reponds TOUJOURS en ANGLAIS").
+  voice: "af_heart"
+  kokoro_speed: 1.0
+  kokoro_lang: "en-us"
+  # Materiel de Kokoro : "auto" (GPU si onnxruntime-gpu et CUDA sont la, sinon
+  # CPU) | "cpu". Banc d'essai : 0,37 s par phrase sur GPU contre 1,42 s sur
+  # CPU, pour ~600 Mo de VRAM. "cpu" si le GPU manque de memoire (Ollama).
+  device: "auto"
+  rate: 175
+  # Effet vocal post-synthese : "none" | "jarvis" (elegant) | "robot" (prononce)
+  effect_preset: "none"
+  # Pre-synthese pipeline : la voix demarre des la 1re phrase pendant que le
+  # modele genere la suite (latence minimale). Necessite llm.stream: true.
+  # false = Nova parle une fois toute la reponse generee.
+  # Fonctionne desormais AVEC barge_in.enabled: true.
+  pipeline: true
+  # Corrections de prononciation. ATTENTION : ce sont des graphies PHONETIQUES,
+  # donc liees a la langue de la voix. Les anciennes etaient francaises
+  # (« brèïzimique », « Pé Dé Effe ») : lues par une voix anglaise elles
+  # donnaient du charabia. Elles sont gardees plus bas pour un retour au
+  # francais. Une voix anglaise dit deja correctement PDF, YouTube, Unity,
+  # Blender et Opera : il ne reste que les noms propres.
+  pronunciation:
+    Breizhimic: "Brayz-ih-mick"
+    ESILV: "E S I L V"
+  # --- Table FRANCAISE, a remettre si on repasse en voix francaise ---
+  # pronunciation:
+  #   Breizhimic: "brèïzimique"
+  #   Opera: "Opéra"
+  #   "Opera GX": "Opéra Gé X"
+  #   GX: "Gé X"
+  #   ESILV: "éssilve"
+  #   PDF: "Pé Dé Effe"
+  #   YouTube: "Ioutiube"
+  #   Users: "Uzeurses"
+  #   ewent: "éwène"
+  #   "ewenpt": "éwène pé"
+  #   unity: "youniti"
+  #   universite: "université"
+  #   blender: "blèndeure"
+  #   semestre: "semaistre"
+  # Pour activer le clonage de voix F5 un jour : passer backend a "f5" et remplir :
+  # reference_audio: "ma_voix.wav"
+  # reference_text: "..."
+
+# --- Deezer ---
+deezer:
+  # Ton profil Deezer : son lien (Deezer > ton profil > Partager) ou son numero.
+  # Sert a « mets mes coups de coeur » : Nova y trouve ta playlist de titres
+  # aimes. Le profil doit etre public (l'API Deezer sans cle ne voit que ca).
+  profil: ""
+
+# --- LLM (cerveau de l'agent) ---
+llm:
+  mode: "fallback"        # Groq d'abord (rapide), Ollama si quota Groq epuise
+  ollama_url: "http://localhost:11434"
+  # ATTENTION VRAM : un modele plus gros que ta memoire graphique deborde sur le
+  # CPU et met alors ~100 s a repondre (vu dans nova.log). qwen2.5:14b en Q4 pese
+  # ~9 Go ; si ton GPU a moins, prends qwen2.5:7b (~4,7 Go) ou qwen2.5:3b.
+  ollama_model: "qwen2.5:7b"
+  # Delai max avant d'abandonner Ollama et de le DIRE, plutot que de laisser
+  # Nova muette pendant deux minutes.
+  ollama_timeout: 45
+  ollama_vision_model: "qwen2.5vl:7b"
+  groq_api_key: ""        # laisse VIDE : la cle est lue depuis la variable d'env GROQ_API_KEY
+  groq_model: "openai/gpt-oss-120b"       # modele principal (raisonnement)
+  # Reflexion de gpt-oss avant de repondre : low | medium | high. Ses tokens
+  # sont pris sur la longueur max de la reponse : trop de reflexion = reponse
+  # vide. « low » suffit a une reponse vocale et va plus vite. Ignore hors gpt-oss.
+  groq_reasoning_effort: "low"
+  # Quota Groq atteint (429) avec une attente courte : Nova attend Groq au lieu
+  # de basculer sur Ollama, plus lent (31 a 45 s vus dans nova.log) et moins bon.
+  # Au-dela de ce delai (secondes), elle bascule. 0 = toujours basculer.
+  groq_max_wait_s: 20
+  # Modele Groq rapide/leger pour les taches internes SANS outils (ex: resume
+  # de l'historique long). PAS utilise pour le chat principal : sa limite de
+  # tokens/minute est trop basse pour les schemas d'outils. Vide = modele principal.
+  # llama-3.1-8b-instant a ete retire par Groq (404) : le resume echouait sans bruit.
+  groq_model_fast: "qwen/qwen3.8-27b"
+  # Resume automatique de l'historique long (au lieu de le tronquer)
+  summarize_history: true
+  # Nombre max d'enchainements d'outils pour une demande (planification)
+  max_tool_iterations: 5
+  # Nombre max d'APPELS AU MODELE pour une meme demande.
+  # « Ouvre le bloc-notes et ecris bonjour » = 2 appels (un par etape). Le 3e
+  # ne servirait qu'a faire dire « c'est fait » : Nova compose elle-meme cette
+  # confirmation a partir des resultats des outils, sans depenser de quota.
+  # Monte a 3 si tu enchaines souvent trois etapes ET que ton quota le permet.
+  max_llm_calls_per_turn: 2
+  # Apres un outil dont le resultat EST la reponse (meteo, heure, minuteur,
+  # volume, musique...), Nova la dit sans rappeler le modele : une requete
+  # (~2 000 tokens, ~1 s) de moins. Liste : OUTILS_PHRASE_FINALE (brain.py).
+  # false = le modele reformule toujours (reponse plus ciblee, plus de quota).
+  conclure_outils_finaux: true
+  # CHAINAGE SEQUENTIEL DES ACTIONS.
+  # true  : apres avoir execute des outils, Nova refait un tour LLM. Elle VOIT
+  #         le resultat et peut enchainer l'etape suivante ("ouvre le bloc-notes
+  #         PUIS ecris X") ou conclure elle-meme. Coût : ~1 s de plus avant la
+  #         confirmation VOCALE — l'action, elle, a deja eu lieu.
+  # false : raccourci, la phrase de l'outil est renvoyee telle quelle (plus
+  #         rapide, mais une demande en plusieurs etapes s'arrete a la premiere).
+  # Dans les DEUX cas Nova garde la trace de ses actions en memoire.
+  chain_actions: true
+  # Streaming des tokens : le texte de la reponse apparait au fur et a mesure
+  # dans la bulle (facon Claude). false = animation locale (revelation mot a mot).
+  stream: true
+  # Selection intelligente des outils : n'envoie au modele que les outils
+  # PERTINENTS pour ta phrase (+ un noyau d'outils courants). Permet d'avoir
+  # BEAUCOUP d'outils sans alourdir chaque requete. "smart" | "all".
+  # "smart" = mots-cles + synonymes (rapide, sans dependance).
+  # "embedding" = reconnaissance SEMANTIQUE (pip install sentence-transformers ;
+  #   telecharge un petit modele au 1er lancement) : comprend le sens, pas juste
+  #   les mots. 
+  # "all" = envoie tous les outils (deconseille si tu en as beaucoup).
+  # "fixe" = ESSAI EN COURS (octobre 2026) : toujours le meme jeu (noyau +
+  #   outils_fixes), pour profiter du cache de prompt de Groq — les tokens en
+  #   cache sont rembourses sur la limite par minute. Si ta phrase vise
+  #   clairement un outil hors du jeu, selection semantique pour elle seule.
+  #   Bilan dans nova.log : « [LLM] Groq : N tokens envoyes (C en cache) ».
+  #   Retour a l'ancien mode : "embedding".
+  tool_selection: "fixe"
+  # Outils ajoutes au noyau en mode "fixe" (vide = liste par defaut de brain.py).
+  # outils_fixes: ["set_timer", "set_alarm", "create_note", ...]
+  # Nombre d'outils "pertinents" ajoutes au noyau, par requete.
+  # CHAQUE SCHEMA COUTE ~76 TOKENS REELS. Le palier gratuit Groq plafonne a
+  # 8 000 tokens/MINUTE pour gpt-oss-120b : avec 18 ici (+ le noyau), une
+  # seule requete depassait deja le quota — d'ou les 429 immediats.
+  # 10 = bon compromis. Monte si Nova rate des outils, baisse si tu vois des 429.
+  tool_topk: 10
+  # Conscience du contexte : indiquer au modele la fenetre/app active.
+  context_awareness: true
+  groq_vision_model: "qwen/qwen3.8-27b"   # modele vision actuel (llama-4-scout puis qwen3.6-27b supprimes -> 404)
+  # Backend pour l'analyse d'ecran : "groq" (marche directement) ou "ollama"
+  # (necessite : ollama pull qwen2.5vl:7b)
+  vision_backend: "groq"
+  confirm_destructive: true
+  # Memoire conversationnelle courte : nombre d'echanges recents gardes en
+  # contexte (0 = illimite, deconseille : le contexte grossit sans fin).
+  # 5 = Nova se souvient des ~5 derniers echanges ("change la luminosite"
+  # puis "a combien ?" fonctionne), sans exploser la consommation de tokens.
+  max_history_turns: 5

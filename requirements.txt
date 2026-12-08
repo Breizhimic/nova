@@ -1,0 +1,77 @@
+# =====================================================================
+#  Nova - dependances Python
+#  (consolidation des anciens requirements-step*.txt / -ui / -f5)
+# =====================================================================
+#  IMPORTANT - torch :
+#  NE PAS laisser pip installer torch en version CPU. torch / torchaudio
+#  doivent etre installes AVANT, en version CUDA (commande sur
+#  https://pytorch.org/get-started/locally/). Sans torch, Kokoro repasse
+#  sur le CPU (core/speaker.py).
+# =====================================================================
+
+# --- Interface / systeme (systray, raccourcis, fenetre) ---
+pystray==0.19.5
+Pillow==10.4.0
+keyboard==0.13.5
+pywebview
+
+# --- Audio I/O ---
+sounddevice==0.5.1
+soundfile
+
+# --- ONNX Runtime : Silero VAD (CPU) et Kokoro (GPU, cf. tts.device) ---
+# Version GPU : Kokoro synthetise une phrase en 0,37 s au lieu de 1,42 s
+# (banc d'essai, RTX 4080). Les DLL CUDA viennent de torch (core/speaker.py).
+# PIEGE : faster-whisper et kokoro-onnx exigent le paquet « onnxruntime » (CPU),
+# que pip installe en plus et qui ECRASE la version GPU (meme dossier). Apres
+# un `pip install -r requirements.txt`, refaire :
+#   pip uninstall -y onnxruntime onnxruntime-gpu
+#   pip install onnxruntime-gpu==1.26.0
+# Retour au CPU : meme chose avec onnxruntime==1.26.0, ou tts.device: "cpu".
+onnxruntime-gpu==1.26.0
+
+# --- Reconnaissance vocale (STT) : faster-whisper + DLL NVIDIA (GPU Windows) ---
+faster-whisper
+nvidia-cublas-cu12
+nvidia-cudnn-cu12
+
+# --- Barge-in : Focus (isolation de TA voix) + Timbre (empreinte vocale) ---
+# EPINGLE : alkove est en preview 0.x, une version mineure peut casser l'API.
+# Ses modeles sont embarques dans models/alkove/ (aucun telechargement).
+alkove==0.3.2
+
+# --- Synthese vocale (TTS) ---
+kokoro-onnx          # backend principal (voix neuronale)
+pyttsx3              # backend de secours (voix systeme Windows)
+
+# --- Actions PC (souris / clavier, fenetres, captures) ---
+pyautogui==0.9.54
+psutil               # fermeture d'applications par nom (close_app)
+pygetwindow          # liste des fenetres ouvertes (outil list_windows)
+
+# --- Reseau / config / calcul ---
+requests
+PyYAML==6.0.2
+numpy
+scipy                # filtres audio (effets TTS) + reechantillonnage anti-aliasing
+
+# =====================================================================
+#  OPTIONNEL - fonctionnalites additionnelles (installe seulement au besoin)
+# =====================================================================
+# noisereduce                # reduction de bruit du micro (stt.denoise: true)
+# pycaw                      # outil app_volume (volume par application)
+# pyvda                      # outil virtual_desktop (bureaux virtuels Windows)
+# sentence-transformers      # selection SEMANTIQUE des outils (llm.tool_selection: embedding)
+# Pillow est deja requis (convert_file images) ; pytesseract deja liste (ocr_file)
+# screen-brightness-control  # outil screen_brightness (regler la luminosite)
+# pytesseract                # outil read_screen_text (OCR) - + moteur Tesseract a installer
+# pypdf                      # outil summarize_document (PDF)
+# python-docx                # outil summarize_document (Word .docx)
+
+# =====================================================================
+#  OPTIONNEL - backend de clonage de voix F5-TTS (tts.backend: "f5")
+#  Abandonne / archive (conflits DLL torchaudio / Whisper).
+#  Decommenter seulement si tu reactives ce backend.
+# =====================================================================
+# f5-tts
+# huggingface_hub

@@ -1,0 +1,35 @@
+# Environnement
+venv/
+__pycache__/
+*.pyc
+
+# Modèles (lourds, retéléchargeables)
+*.onnx
+voices-*.bin
+
+# Secrets et réglages locaux
+config_local.yaml
+.env
+# bloc-notes perso : contenait une cle Groq en clair
+micro.txt
+
+# Données personnelles
+voice_profile.npy
+voice_profile.json
+ma_voix.wav
+ma_voix.txt
+nova.log
+.nova_cache/
+_to_delete/
+
+# Build
+build/
+dist/
+*.spec.bak
+
+# Sorties du banc d'essai des voix (audio, volumineux)
+essais_voix/
+essais_alkove/
+.claude/
+*.log
+logs/
