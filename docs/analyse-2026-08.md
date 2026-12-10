@@ -181,7 +181,7 @@ Une fois le §2 corrigé, pour les demandes lourdes (« prépare ma session de r
 
 Les gros leviers sont pris (STT à deux vitesses, streaming, pipeline TTS, cache de phrases, routeur local). D'après `nova.log`, Groq streaming répond en **0,8–1,4 s**. Ce qui reste :
 
-**1. `silence_ms: 700`** est maintenant le plus gros contributeur fixe. Ton VAD Silero avec hystérésis (`threshold_release: 0.35`) est assez robuste pour tenter 500 ms — c'est 200 ms gagnés sur *chaque* tour, ressenti immédiatement.
+**1. `silence_ms: 700`** est maintenant le plus gros contributeur fixe. Ton VAD Silero avec hystérésis (`threshold_release: 0.35`) est assez robuste pour tenter 500 ms — c'est 200 ms gagnées sur *chaque* tour, ressenti immédiatement.
 
 **2. `large-v3` → `large-v3-turbo`** en conversation : ~4× plus rapide, qualité quasi identique sur du français propre avec ton `initial_prompt` de biais. Le modèle de veille `small` reste parfait où il est.
 
