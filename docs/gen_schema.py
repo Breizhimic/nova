@@ -264,12 +264,12 @@ box("c3", 850, 910, 300, 110,
 box("c4", 1200, 910, 250, 110, "Appel LLM\nGroq (streaming)\nou Ollama", VIOLET)
 
 box("c5", 1200, 1070, 250, 120,
-    "tool_calls ?\nconfirmation destructive\ngarde anti-rejeu", VIOLET)
+    "tool_calls ?\nconfirmation destructive\n(action dite, refus d'abord)\ngarde anti-rejeu", VIOLET)
 box("c6", 850, 1070, 300, 120,
     "registry.execute_tool\n83 outils · 9 plugins\nun échec dit « FAILED: »", VIOLET)
 box("c7", 510, 1070, 290, 120,
     "_record_tool_result\ntrace gardée (tronquée\nà 1200 car.)", VIOLET)
-box("c8", 210, 1070, 250, 120, "chain_actions ?\nreboucler ou conclure\n(phrase finale :\nconclure sans relance)", VIOLET)
+box("c8", 210, 1070, 250, 120, "chain_actions ?\nreboucler ou conclure\n(phrase finale, demande\nsimple : sans relance)", VIOLET)
 
 fleche("f_b5c1", "b5", "c1", cote="bas")
 fleche("f_c1c2", "c1", "c2")
@@ -288,7 +288,7 @@ texte("n_c4", 1455, 1030, "pas d'outil →\nréponse directe\n(vide → jamais m
 fleche_libre("f_reboucle", 210, 1130,
              [[0, 0], [-60, 0], [-60, -165], [0, -165]], couleur=VIOLET[0])
 texte("n_reboucle", 42, 1145,
-      "chain_actions :\nnouveau tour LLM,\ncatalogue réduit\nau noyau (~170 tk\nau lieu de ~1630)",
+      "chain_actions :\nnouveau tour LLM,\ncatalogue réduit\nau noyau, sauf si la\ndemande est double",
       font=11, couleur=VIOLET[0])
 
 texte("n_c", 400, 1205,
@@ -309,7 +309,7 @@ box("d2", 530, 1390, 270, 105, "speak_stream_feed\ndécoupe par phrases\ncomplè
 box("d3", 850, 1390, 200, 105, "File\nde phrases", VERT)
 box("d4", 1100, 1390, 280, 105,
     "_stream_player (thread)\nclean_for_speech → cache\n→ Kokoro (af_heart, GPU)", VERT)
-texte("n_d4", 1102, 1503, "espeak : un appel à la fois ; s'il plante,\ninstance neuve et phrase retentée", couleur=ROUGE)
+texte("n_d4", 1102, 1503, "espeak : un appel à la fois ; s'il plante, instance\nneuve. Parole coupée avant toute fermeture", couleur=ROUGE)
 box("d5", 1430, 1390, 210, 105, "_play_samples\nsortie audio", VERT)
 box("d6", 530, 1540, 310, 95, "ui_bridge → pywebview\nbulles, états, panneaux", VERT)
 

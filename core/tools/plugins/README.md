@@ -17,7 +17,7 @@ def _run(args, ctx):
     # args = arguments donnés par le LLM (dict)
     # ctx  = {"vision_cfg": {...}}  (utile seulement pour l'analyse d'écran)
     nom = args.get("nom", "monde")
-    return f"Bonjour {nom} !"
+    return f"Hello {nom}!"
 
 TOOLS = [
     Tool(
@@ -42,7 +42,7 @@ TOOLS = [
 
 - `name` : le nom que le LLM appellera (unique).
 - `schema` : le schéma function-calling ; `make_schema(name, description, parameters)` le construit pour toi.
-- `run(args, ctx)` : la logique. Renvoie une **phrase** (str) que Nova dira.
+- `run(args, ctx)` : la logique. Renvoie une **phrase en anglais** (str) que Nova dira : sa voix est anglaise. Un échec commence par `FAILED:`, sinon le modèle le croit réussi.
 - `destructive` : `True` (ou une fonction `args -> bool`) pour exiger une confirmation vocale avant d'agir.
 
 ## Bonnes pratiques

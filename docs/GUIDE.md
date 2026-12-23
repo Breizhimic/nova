@@ -103,7 +103,8 @@ premier plan, réduire, agrandir, ancrer à gauche/droite, changer de bureau
 virtuel, régler le volume par application, changer de sortie audio.
 Les noms déformés par la transcription sont rattrapés (« BlockNotes » → bloc-notes).
 
-**Fichiers** — chercher par nom (index en cache, tolérant aux fautes), ouvrir,
+**Fichiers** — chercher par nom (index en cache, tolérant aux fautes), ouvrir
+(seulement si tu le demandes : « où est mon TD3 ? » répond sans l'ouvrir),
 lire, créer, modifier, chercher *dans* le contenu, convertir, ranger,
 compresser, OCR d'une image, résumer un PDF/Word.
 
@@ -168,7 +169,8 @@ de réception. Il reste récupérable. Nova identifie le vrai nom du dossier via
 l'attribut IMAP `\Trash` plutôt qu'en devinant entre « Trash » et « Corbeille ».
 
 Tu peux décocher une ligne à la souris puis dire « vas-y » : la sélection
-affichée fait foi. Le bouton et la voix appellent le même outil.
+affichée fait foi, et si tout est décoché, rien ne part. Le bouton et la voix
+appellent le même outil.
 
 **Nova ne rédige ni n'envoie jamais de réponse.** C'est une limite volontaire.
 
@@ -229,10 +231,14 @@ bloc-notes **puis** écris X ») et se souvient de ce qu'elle a fait. Coût : ~1
 de plus avant la confirmation **vocale** — l'action, elle, a déjà eu lieu.
 
 `conclure_outils_finaux: true` — après un outil dont le résultat **est** la
-réponse (météo, heure, minuteur, volume, musique), Nova le dit sans rappeler le
+réponse (météo, minuteur, volume, musique), Nova le dit sans rappeler le
 modèle : une requête de moins (~2 000 tokens, ~1 s). C'est aussi plus honnête :
 le 25/10, la relance avait annoncé « playing now » sur un Deezer qui ne jouait
 rien. Un outil qui échoue (`FAILED`) garde la relance, pour que le modèle s'adapte.
+Une phrase qui demande **deux choses** aussi (« la météo à Lyon **et** à
+Villeurbanne », « mets un minuteur, ouvre le bloc-notes ») : le modèle n'appelle
+qu'un outil par message, conclure après le premier perdrait la suite. Cette
+relance-là repropose tous les outils du premier appel, et pas seulement le noyau.
 
 `max_llm_calls_per_turn: 2` — un appel par étape réelle. Le tour qui ne servirait
 qu'à dire « c'est fait », Nova le compose elle-même à partir des résultats, sans
@@ -250,7 +256,7 @@ sont partis ainsi en octobre 2026, remplacés par `qwen/qwen3.8-27b`. Pour voir
 ce qui existe sur ton compte :
 
 ```powershell
-curl -H "Authorization: Bearer $env:GROQ_API_KEY" https://api.groq.com/openai/v1/models
+(Invoke-RestMethod https://api.groq.com/openai/v1/models -Headers @{Authorization="Bearer $env:GROQ_API_KEY"}).data.id
 ```
 Chaque schéma d'outil coûte ~76 tokens réels (mesuré) : `tool_topk` élevé fait
 sauter le quota dès la première requête. Nova journalise une estimation avant
@@ -441,7 +447,6 @@ existe mais n'a pas été exécuté.
 
 ```powershell
 .\venv\Scripts\activate
-pip install alkove                                  # une fois
 python lister_micros.py                             # repère ton micro
 python essai_alkove.py --enregistre --micro biro    # ~5 min, guidé
 python essai_alkove.py --reel                       # ré-évalue sans réenregistrer
@@ -533,10 +538,12 @@ Rien d'autre à modifier — voir `plugins/fun.py` comme modèle et
 python -m unittest discover -s tests -v
 ```
 
-Environ 210 tests. Ceux qui dépendent de modules lourds (pyautogui,
+Environ 265 tests. Ceux qui dépendent de modules lourds (pyautogui,
 sounddevice…) se désactivent automatiquement s'ils ne sont pas installés —
 lance-les depuis le venv du projet pour les avoir tous. Aucun test n'écrit dans
 tes vrais dossiers, n'appelle de modèle ni ne touche à une boîte mail.
+`python tests/lance_sous_filet.py` lance les mêmes tests avec tous les vrais
+outils bloqués : à préférer après avoir ajouté un test.
 
 Les suites les plus utiles à garder vertes :
 
@@ -545,6 +552,8 @@ Les suites les plus utiles à garder vertes :
 | `test_mail_tri.py` | qu'aucune facture ni code de connexion ne parte à la corbeille |
 | `test_brain_chaining.py` | la mémoire des actions et le format de l'historique |
 | `test_listener_lock.py` | l'absence d'interblocage sur le micro |
+| `test_confirmation.py` | qu'un « non » n'exécute jamais l'action |
+| `test_mail_panneau.py` | que tout décocher ne déplace rien, et que lire ne marque pas comme lu |
 | `test_registry.py` | qu'aucun schéma d'outil n'a changé sans qu'on le veuille |
 | `test_langue_sortie.py` | qu'aucune phrase d'outil n'est redevenue française |
 | `test_speaker_espeak.py` | qu'un plantage d'espeak-ng ne fasse plus perdre la fin d'une réponse |
@@ -593,9 +602,10 @@ writing ...`), et phonemizer gardant une seule instance en cache, **toutes** les
 phrases suivantes échouaient — la fin de la réponse n'était jamais dite. Nova
 remplace maintenant l'instance corrompue et retente la phrase une fois
 (`[TTS] espeak-ng a plante (...) : instance remplacee`, avec la phrase en
-cause), et ne lance jamais deux synthèses en même temps. La cause première n'est
-pas identifiée : la réponse fautive, rejouée hors de Nova, ne plante pas. Si la
-ligne revient, la phrase notée dans le journal est la piste.
+cause), et ne lance jamais deux synthèses en même temps. La cause est connue : à
+la fermeture, phonemizer libère la DLL d'espeak pendant que Nova parle encore.
+Fermer Nova coupe donc sa parole d'abord. Si la ligne revient **hors** d'une
+fermeture, c'est un autre bug : la phrase notée dans le journal est la piste.
 
 ---
 
@@ -603,7 +613,9 @@ ligne revient, la phrase notée dans le journal est la piste.
 
 - Les actions sensibles (fermer une app, écrire un fichier, envoyer un e-mail,
   trier des mails, éteindre le PC) demandent une **confirmation vocale** si
-  `llm.confirm_destructive: true`.
+  `llm.confirm_destructive: true`. Nova dit quelle action, et pour un e-mail à
+  qui et sur quel objet. Au moindre mot de refus (« non », « pas », « annule »),
+  elle annule, même si la phrase contient aussi « d'accord ».
 - Les fichiers sont limités au périmètre déclaré dans `files:` — toute
   tentative en dehors est refusée, y compris via `..`.
 - Les mails ne sont jamais effacés définitivement, ni marqués comme lus par un

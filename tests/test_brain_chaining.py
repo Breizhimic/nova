@@ -27,7 +27,7 @@ _EXECUTED = []
 def _fake_execute_tool(name, args, vision_cfg=None):
     _EXECUTED.append((name, dict(args or {})))
     if name == "search_files":
-        return "Fichier trouvé : C:\\Docs\\TD3.pdf"
+        return "File found: C:\\Docs\\TD3.pdf"
     if name == "read_file":
         return "ligne 1\nligne 2\nligne 3"
     return f"[{name} ok]"
@@ -651,6 +651,197 @@ class TestAppelRejetePourUnNull(unittest.TestCase):
         self.assertIsNone(_module_brain.Brain._appel_depuis_echec(erreur))
 
 
+class TestContratAutoOuverture(unittest.TestCase):
+    """« Ouvre TD3.pdf » : files_tool renvoie « File found: ... » depuis sa
+    traduction, brain attendait encore « Fichier trouvé : ... ». L'ouverture
+    automatique ne partait plus, et la doublure de ce fichier, restee en
+    francais, gardait le test vert. On branche donc ici le VRAI outil."""
+
+    def setUp(self):
+        import os
+        import tempfile
+        from core.tools import files_tool
+        self.ft = files_tool
+        self.dossier = os.path.realpath(tempfile.mkdtemp(prefix="nova_contrat_"))
+        self.unique = os.path.join(self.dossier, "rapport.pdf")
+        for nom in ("rapport.pdf", "TD3.pdf", os.path.join("sous", "TD3.pdf")):
+            chemin = os.path.join(self.dossier, nom)
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "w", encoding="utf-8") as f:
+                f.write("x")
+        files_tool.configure(read_dirs=[self.dossier], write_dirs=[])
+
+    def test_fichier_unique(self):
+        import os
+        chemin = Brain._autoopen_path(self.ft.search_files("rapport.pdf"))
+        self.assertIsNotNone(chemin, "l'ouverture automatique ne part plus")
+        self.assertEqual(os.path.normcase(chemin), os.path.normcase(self.unique))
+
+    def test_homonymes_premier_exact(self):
+        chemin = Brain._autoopen_path(self.ft.search_files("TD3.pdf"))
+        self.assertTrue(chemin and chemin.endswith("TD3.pdf"), chemin)
+
+    def test_ouverture_ratee_jamais_annoncee_comme_reussie(self):
+        """Nova disait « I opened X » sans regarder ce que open_file repondait."""
+        def _outils(nom, args, vision_cfg=None):
+            return ("File found: C:\\Prive\\X.pdf" if nom == "search_files"
+                    else "Access denied: C:\\Prive\\X.pdf is outside the allowed folders.")
+        b = _script(_make_brain(max_llm_calls_per_turn=1),
+                    [_tool_call("search_files", query="X.pdf")])
+        with mock.patch.object(_module_brain, "execute_tool", side_effect=_outils):
+            dit = b.chat("ouvre X")
+        self.assertIn("Access denied", dit)
+        self.assertNotIn("opened", dit.lower())
+
+    def test_fichier_disparu_dit_en_anglais(self):
+        """L'index a quelques minutes de retard : un fichier efface entre-temps
+        est « trouve » puis introuvable, et cette phrase-la est prononcee."""
+        import os
+        dit = self.ft.open_file(os.path.join(self.dossier, "efface.pdf"))
+        self.assertTrue(dit.startswith("File not found"), dit)
+
+
+class TestConfirmationDitQuoi(unittest.TestCase):
+    """« That action is sensitive. Do you confirm? » ne disait ni l'action ni le
+    destinataire : on pouvait accepter un mail parti vers la mauvaise personne."""
+
+    def _demande(self, nom, **args):
+        demandes = []
+        b = _script(_make_brain(confirm_destructive=True),
+                    [_tool_call(nom, **args), {"content": "Cancelled."}])
+        b._confirm = lambda desc: demandes.append(desc) or False
+        with mock.patch.object(_module_brain, "is_destructive", lambda n, a: True):
+            b.chat("vas-y")
+        return demandes[0]
+
+    def test_mail_nomme_le_destinataire_et_l_objet(self):
+        dit = self._demande("send_email", to="Paul", subject="Samedi", body="Salut")
+        self.assertIn("Paul", dit)
+        self.assertIn("Samedi", dit)
+
+    def test_application_fermee_nommee(self):
+        self.assertEqual(self._demande("close_app", name="chrome"), "Close chrome")
+
+    def test_outil_inconnu_reste_nomme(self):
+        self.assertEqual(self._demande("format_disk"), "Run format disk")
+
+
+class TestRepondreALaQuestionPosee(unittest.TestCase):
+    """« Où est mon TD3 ? » ouvrait le fichier ; « dans combien de jours est
+    Noël ? » ne donnait que la date du jour, sans faire le calcul."""
+
+    def test_ou_est_mon_fichier_n_ouvre_rien(self):
+        for phrase in ("Où est rangé mon TD3 ?", "Est-ce que j'ai un fichier TD3 ?"):
+            with self.subTest(phrase):
+                _EXECUTED.clear()
+                b = _script(_make_brain(), [_tool_call("search_files", query="TD3"),
+                                            {"content": "It's in your Docs folder."}])
+                self.assertEqual(b.chat(phrase), "It's in your Docs folder.")
+                self.assertEqual([n for n, _ in _EXECUTED], ["search_files"])
+
+    def test_demander_l_ouverture_ouvre_toujours(self):
+        for phrase in ("Ouvre TD3.pdf", "Tu peux rouvrir mon TD3 ?", "Affiche-moi le TD3."):
+            with self.subTest(phrase):
+                _EXECUTED.clear()
+                _script(_make_brain(), [_tool_call("search_files", query="TD3"),
+                                        {"content": "Done."}]).chat(phrase)
+                self.assertIn("open_file", [n for n, _ in _EXECUTED])
+
+    def test_la_date_sert_au_calcul(self):
+        b = _script(_make_brain(), [_tool_call("get_datetime"),
+                                    {"content": "Christmas is in two days."}])
+        self.assertEqual(b.chat("Dans combien de jours est Noël ?"), "Christmas is in two days.")
+
+
+class TestDemandeMultiple(unittest.TestCase):
+    """Phrase reelle (nova.log, 25/10, 18:13:04) : gpt-oss appelle get_weather
+    pour Lyon, puis, au message SUIVANT, pour Villeurbanne. Conclure des le
+    premier outil a phrase finale (A3) perdait la deuxieme ville."""
+
+    def setUp(self):
+        _EXECUTED.clear()
+
+    def _joue(self, phrase, *messages):
+        b = _script(_make_brain(), list(messages))
+        b.chat(phrase)
+        return [nom for nom, _ in _EXECUTED]
+
+    def test_deux_villes(self):
+        faits = self._joue("est-ce que tu peux me dire la météo demain à Lyon et Villeurbanne ?",
+                           _tool_call("get_weather", city="Lyon"),
+                           _tool_call("get_weather", city="Villeurbanne"),
+                           {"content": "Both cities."})
+        self.assertEqual(faits, ["get_weather", "get_weather"])
+
+    def test_minuteur_puis_application(self):
+        faits = self._joue("mets un minuteur de 10 minutes puis ouvre le bloc-notes",
+                           _tool_call("set_timer", seconds=600),
+                           _tool_call("open_app", name="notepad"),
+                           {"content": "Done."})
+        self.assertEqual(faits, ["set_timer", "open_app"])
+
+    def test_demande_simple_garde_l_economie(self):
+        """« Quelle météo demain à Lyon ? » : un seul appel au modele."""
+        b = _make_brain()
+        appels = []
+        b._call_llm = lambda: appels.append(1) or _tool_call("get_weather", city="Lyon")
+        b.chat("Quelle météo il va faire demain à Lyon ?")
+        self.assertEqual(len(appels), 1)
+
+    def test_sans_mot_de_liaison(self):
+        """Whisper met un point ou une virgule la ou tu fais une petite pause."""
+        for phrase in ("Mets un minuteur de dix minutes. Ouvre le bloc-notes.",
+                       "Mets un minuteur de dix minutes, ouvre le bloc-notes.",
+                       "Baisse le son pendant que tu ouvres le bloc-notes."):
+            with self.subTest(phrase):
+                _EXECUTED.clear()
+                faits = self._joue(phrase, _tool_call("set_timer", seconds=600),
+                                   _tool_call("open_app", name="bloc-notes"), {"content": "Done."})
+                self.assertEqual(faits, ["set_timer", "open_app"])
+
+    def test_phrases_reelles_simples_gardent_l_economie(self):
+        for phrase, appel in (
+                ("Mets un minuteur d'une heure et demie.", _tool_call("set_timer", seconds=5400)),
+                ("Mets mes coups de cœur.", _tool_call("deezer_control", type="favorites")),
+                ("Ravi de te revoir aussi, est-ce que tu peux baisser la luminosité ?",
+                 _tool_call("screen_brightness", action="down")),
+                ("Attends, est-ce que tu peux mettre la luminosité à 80% ?",
+                 _tool_call("screen_brightness", level=80))):
+            with self.subTest(phrase):
+                b, appels = _make_brain(), []
+                b._call_llm = lambda: appels.append(1) or appel
+                b.chat(phrase)
+                self.assertEqual(len(appels), 1)
+
+    def test_la_relance_propose_les_outils_hors_noyau(self):
+        """« Ouvre le bloc-notes et mets un minuteur » : a la relance, set_timer
+        avait disparu du catalogue. L'ordre des deux actions decidait du resultat."""
+        vus = []
+        schemas = _module_brain.TOOL_SCHEMAS + [
+            {"type": "function", "function": {"name": "set_timer", "description": "minuteur"}}]
+        for phrase in ("ouvre le bloc-notes et mets un minuteur", "ouvre le bloc-notes"):
+            b = _make_brain()
+            suite = iter([_tool_call("open_app", name="bloc-notes"), {"content": "Done."}])
+
+            def _appel(b=b, suite=suite):
+                vus.append("set_timer" in {s["function"]["name"] for s in b._current_tools()})
+                return next(suite)
+            b._call_llm = _appel
+            with mock.patch.object(_module_brain, "TOOL_SCHEMAS", schemas):
+                b.chat(phrase)
+        # demande double : propose aux deux appels ; simple : relance economique
+        self.assertEqual(vus, [True, True, True, False])
+
+    def test_et_dans_un_nom_propre_n_est_pas_une_demande(self):
+        """« Bigflo et Oli » (nova.log, 25/10) : le « et » est dans l'argument."""
+        b = _make_brain()
+        appels = []
+        b._call_llm = lambda: appels.append(1) or _tool_call(
+            "deezer_control", query="Picasso Bigflo et Oli", type="track")
+        b.chat("Mets Picasso de Bigflo et Oli")
+        self.assertEqual(len(appels), 1)
+
+
 class TestPromptSysteme(unittest.TestCase):
     """Le prompt systeme a ete raccourci (1 676 -> 924 tokens, mesure Groq) et
     passe en anglais. Chaque regle ci-dessous a corrige un bug reel : un futur
@@ -706,7 +897,7 @@ class TestOutilsAPhraseFinale(unittest.TestCase):
         return compte
 
     def test_pas_de_relance_apres_la_meteo(self):
-        b = _script(_make_brain(), [_tool_call("get_weather", city="Nanterre"),
+        b = _script(_make_brain(), [_tool_call("get_weather", city="Lyon"),
                                     {"content": "Reformulation inutile."}])
         compte = self._appels(b)
         out = b.chat("quelle météo demain ?")
@@ -735,7 +926,7 @@ class TestOutilsAPhraseFinale(unittest.TestCase):
 
     def test_desactivable(self):
         b = _script(_make_brain(conclure_outils_finaux=False),
-                    [_tool_call("get_weather", city="Nanterre"), {"content": "Reformulé."}])
+                    [_tool_call("get_weather", city="Lyon"), {"content": "Reformulé."}])
         compte = self._appels(b)
         self.assertEqual(b.chat("météo ?"), "Reformulé.")
         self.assertEqual(compte["n"], 2)

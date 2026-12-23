@@ -22,6 +22,7 @@ Lancer :  python agent.py       (ou lancer_nova.vbs, sans console)
 """
 
 import os
+import re
 import sys
 import threading
 
@@ -58,6 +59,14 @@ from core.speaker import make_speaker
 from core.brain import Brain
 from core.wake import WakeDetector
 from core.ui_bridge import bridge as ui
+
+# Reponses a une confirmation, en MOTS ENTIERS : cherche en sous-chaine, « go »
+# etait trouve dans « Google ». Au moindre mot de refus on annule, meme pour
+# « oui, pas de souci » : redemander coute une phrase, se tromper une action.
+_RE_REFUS = re.compile(r"\b(non|nan|pas|jamais|annule[rz]?|arrête|attends|laisse|stop|"
+                       r"no|nope|not|don't|never|cancel)\b")
+_RE_ACCORD = re.compile(r"\b(oui|ouais|confirme|vas[- ]y|d'accord|ok|okay|go|"
+                        r"yes|yeah|confirm|sure)\b")
 
 GOODBYE_WORDS = ["au revoir", "à plus", "a plus", "bonne nuit", "bye", "dors"]
 
@@ -270,7 +279,9 @@ class Jarvis:
         log.info(f"[CONFIRM] Action sensible : {action_description}")
         self._confirm_active.set()
         try:
-            self._say("That action is sensitive. Do you confirm? Say yes or no.")
+            # L'action est DITE : confirmer sans savoir quoi, ni a qui, ne
+            # protege de rien (un mail partait vers un destinataire jamais cite).
+            self._say(f"{action_description}. Do you confirm? Say yes or no.")
             for tentative in range(2):
                 audio = self.listener.record_utterance(max_seconds=8)
                 if audio is None or len(audio) < 1600:
@@ -279,17 +290,16 @@ class Jarvis:
                         continue
                     self._say("Still nothing. Cancelling, to be safe.")
                     return False
-                answer = self.transcriber.transcribe(audio).lower()
+                answer = self.transcriber.transcribe(audio).lower().replace("’", "'")
                 log.info(f"[CONFIRM] Reponse : '{answer}'")
-                if any(w in answer for w in ["oui", "ouais", "confirme", "vas-y", "vas y",
-                                             "d'accord", "ok", "okay", "go",
-                                             "yes", "yeah", "confirm", "sure"]):
-                    self._say("All right.")
-                    return True
-                if any(w in answer for w in ["non", "annule", "laisse", "stop", "surtout pas",
-                                             "no", "cancel", "nope"]):
+                # Le REFUS d'abord : « Non, pas d'accord » contient « d'accord »
+                # et executait l'action.
+                if _RE_REFUS.search(answer):
                     self._say("All right, cancelling.")
                     return False
+                if _RE_ACCORD.search(answer):
+                    self._say("All right.")
+                    return True
                 if tentative == 0:
                     self._say("I didn't catch that. Say yes or no.")
             self._say("I didn't understand. Cancelling, to be safe.")
@@ -1030,9 +1040,24 @@ class Jarvis:
             # Certaines versions de pywebview n'acceptent pas 'icon' : on relance sans
             webview.start(on_start)
 
-        # Fermeture propre
+        self._fermeture_propre()
+
+    def _fermeture_propre(self):
+        """Dernier passage avant la fin de Python (croix de la fenetre ou systray).
+
+        La parole est coupee ICI : a la sortie, phonemizer libere la DLL espeak
+        (atexit) alors que le thread de lecture synthetise encore. C'etait la
+        cause des « access violation writing 0x...04E0 » de nova.log, et Nova
+        parlait encore 22 s apres sa fermeture (25/10, 21:48). On n'appelle pas
+        _cancel() : il ecrit dans la fenetre, deja detruite.
+        """
         self._stop.set()
         self._awake.clear()
+        self._cancel_current = True
+        try:
+            self.speaker.interrupt()
+        except Exception:
+            pass
         try:
             self.icon.stop()
         except Exception:

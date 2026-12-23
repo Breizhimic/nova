@@ -112,5 +112,44 @@ class TestSurveillanceCouvreLaLecture(unittest.TestCase):
                          "la surveillance doit s'arrêter une fois la lecture finie")
 
 
+class TestFermeturePendantQueNovaParle(unittest.TestCase):
+    """nova.log, 25/10 : Nova fermee a 21:48:07, elle synthetise encore a 21:48:29,
+    et espeak plante (« access violation writing 0x...04E0 ») parce que Python a
+    deja libere sa DLL. Les trois plantages du journal terminent tous leur session."""
+
+    def test_plus_aucune_synthese_apres_la_fermeture(self):
+        try:
+            agent = _importe_agent()
+        except Exception as e:
+            self.skipTest(f"agent.py inimportable ({type(e).__name__}: {e})")
+        import numpy as np
+        from core.speaker import KokoroSpeaker
+
+        dites, premiere = [], threading.Event()
+
+        class _Kokoro:
+            def create(self, texte, **k):
+                dites.append(texte)
+                return np.zeros(10, np.float32), 24000
+
+        s = KokoroSpeaker.__new__(KokoroSpeaker)
+        s._kokoro, s._voice, s._speed, s._lang = _Kokoro(), "af_heart", 1.0, "en-us"
+        s._pron_fixes, s._effect_preset = {}, "none"
+        s._sd = type("_Sd", (), {"stop": staticmethod(lambda: None)})
+        s._play_samples = lambda *a: (premiere.set(), time.sleep(0.3))   # lecture lente
+
+        j = agent.Jarvis.__new__(agent.Jarvis)
+        j._stop, j._awake, j.speaker = threading.Event(), threading.Event(), s
+        j.icon = type("_Icone", (), {"stop": lambda self: None})()
+
+        s.speak_stream_start()
+        s.speak_stream_feed("First sentence is here. Second sentence is here. Third one too. ")
+        self.assertTrue(premiere.wait(5))
+        j._fermeture_propre()                       # l'utilisateur ferme la fenetre
+        s._player_thread.join(5)
+        self.assertEqual(len(dites), 1, f"Nova parle encore apres sa fermeture : {dites}")
+        self.assertTrue(j._cancel_current, "la reponse en cours doit etre abandonnee")
+
+
 if __name__ == "__main__":
     unittest.main()

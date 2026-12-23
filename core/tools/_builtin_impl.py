@@ -895,17 +895,22 @@ def _notify_windows(title: str, message: str):
     except Exception:
         pass
     try:
+        import os
         import subprocess
+        # Titre et message passent par l'ENVIRONNEMENT, jamais dans le script :
+        # l'apostrophe de « Time's up! » fermait la chaine et PowerShell rejetait
+        # tout, donc aucun minuteur n'affichait rien. Ferme aussi l'injection.
         ps = (
             "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime] | Out-Null;"
             "$t=[Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent("
             "[Windows.UI.Notifications.ToastTemplateType]::ToastText02);"
-            f"$t.GetElementsByTagName('text').Item(0).AppendChild($t.CreateTextNode('{title}'))|Out-Null;"
-            f"$t.GetElementsByTagName('text').Item(1).AppendChild($t.CreateTextNode('{message}'))|Out-Null;"
+            "$t.GetElementsByTagName('text').Item(0).AppendChild($t.CreateTextNode($env:NOVA_TITRE))|Out-Null;"
+            "$t.GetElementsByTagName('text').Item(1).AppendChild($t.CreateTextNode($env:NOVA_MESSAGE))|Out-Null;"
             "$n=[Windows.UI.Notifications.ToastNotification]::new($t);"
             "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('Nova').Show($n);"
         )
         subprocess.Popen(["powershell", "-NoProfile", "-Command", ps],
+                         env=dict(os.environ, NOVA_TITRE=title, NOVA_MESSAGE=message),
                          creationflags=0x08000000)  # CREATE_NO_WINDOW
     except Exception:
         pass

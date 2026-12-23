@@ -45,11 +45,12 @@ def _clean_vision_output(text: str) -> str:
     text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL | re.IGNORECASE)
     text = re.sub(r"</?think>", "", text, flags=re.IGNORECASE)
     # Retire les lignes de raisonnement en texte brut (souvent en anglais, meta)
+    # Jamais une tournure qui DECRIT (« The image is... », « Looking at... ») :
+    # depuis que la vision repond en anglais, ces marqueurs effacaient la reponse.
     reasoning_markers = (
         "the user wants", "the user is asking", "i need to", "i should",
-        "let's", "let me", "wait,", "actually,", "looking at", "re-evaluate",
-        "analyze the", "1. analyze", "the image is", "the image shows a composite",
-        "i must", "synthesize", "in french", "without reasoning",
+        "let's", "let me", "wait,", "actually,", "re-evaluate",
+        "analyze the", "1. analyze", "i must", "synthesize", "without reasoning",
     )
     kept = []
     for line in text.split("\n"):
@@ -57,7 +58,8 @@ def _clean_vision_output(text: str) -> str:
         if any(low.startswith(m) or m in low[:40] for m in reasoning_markers):
             continue
         kept.append(line)
-    text = "\n".join(kept)
+    # Tout serait retire : le filtre se trompe, mieux vaut la reponse brute que rien.
+    text = "\n".join(kept) if "".join(kept).strip() else text
     # Retire puces et gras markdown
     text = re.sub(r"^[\s>*\-•]+", "", text, flags=re.MULTILINE)
     text = text.replace("**", "").replace("*", "").replace("`", "")

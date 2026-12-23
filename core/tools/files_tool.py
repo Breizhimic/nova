@@ -214,7 +214,7 @@ def open_file(path):
     if not _check_read(path):
         return f"Access denied: {path} is outside the allowed folders."
     if not os.path.isfile(path):
-        return f"Fichier introuvable : {path}"
+        return f"File not found: {path}"
     # os.startfile = le "double-clic" natif de Windows. On evite volontairement
     # subprocess(["start", "", path], shell=True) : avec shell=True la liste est
     # re-jointe par cmd, donc un chemin contenant &, ^ ou " casse la commande

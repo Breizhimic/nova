@@ -44,10 +44,55 @@ CORE_TOOLS = {
 # chat). Exclus a dessein : open_app (souvent suivi de type_text), les outils
 # de lecture (RAW_RESULT_TOOLS), tout ce qui prepare une etape suivante.
 OUTILS_PHRASE_FINALE = {
-    "get_weather", "get_datetime", "set_timer", "set_alarm", "set_volume",
+    "get_weather", "set_timer", "set_alarm", "set_volume",
     "screen_brightness", "media_control", "deezer_control", "play_youtube",
     "flip_coin", "roll_dice",
 }
+
+# Demande peut-etre MULTIPLE : la relance reste, meme apres un outil a phrase
+# finale. gpt-oss n'emet qu'un outil par message ; conclure apres le premier
+# perdait la suite (« la meteo a Lyon ET Villeurbanne » ne donnait plus que
+# Lyon). Un faux positif ne coute qu'une requete, un faux negatif une action.
+# « et demie » / « et quart » disent l'heure, pas une deuxieme demande. « aussi »
+# n'y est pas : il vient surtout des salutations (« ravi de te revoir aussi »).
+_RE_COORDINATION = re.compile(r"\b(et(?! (?:demie?|quart)\b)|puis|ensuite|après|"
+                              r"ainsi que|pendant que|en même temps)\b", re.IGNORECASE)
+# Whisper ponctue les petites pauses : « Mets un minuteur. Ouvre le bloc-notes. »
+# n'a aucun mot de liaison. Deux verbes d'action = deux demandes.
+_RE_ACTION = re.compile(r"\b(?:r?ouvr|mets\b|met\b|mettre\b|lanc|ferm|écri[rstv]|cherch|crée|ajout|"
+                        r"joue|baiss|mont|coupe|augment|envoi|étein|arrêt|rappel|donn)", re.IGNORECASE)
+
+
+_RE_OUVRIR = re.compile(r"\b(r?ouvr|lanc|affich|montr)", re.IGNORECASE)
+
+
+def _demande_multiple(message, appels):
+    """La phrase coordonne-t-elle plus que ce que les outils ont deja recu ?
+    « Mets Bigflo et Oli » : le « et » est dans l'argument, une seule demande."""
+    passes = " ".join(str(v) for c in appels for v in c["args"].values())
+    def en_plus(motif):
+        return len(motif.findall(message)) - len(motif.findall(passes))
+    return en_plus(_RE_COORDINATION) > 0 or en_plus(_RE_ACTION) > 1
+
+
+def _decris_action(name, args):
+    """Ce que Nova DIT avant « Do you confirm? » : l'action, et a qui elle s'adresse."""
+    a = {k: str(v or "").strip() for k, v in (args or {}).items()}
+    fichier = os.path.basename(a.get("path", ""))
+    dossier = os.path.basename(a.get("folder", "").rstrip("\\/"))
+    phrases = {
+        "close_app": f"Close {a.get('name', '')}",
+        "press_key": f"Press {a.get('key', '')}",
+        "create_file": f"Create the file {fichier}",
+        "edit_file": f"Replace the content of {fichier}",
+        "organize_files": f"Sort the files in {dossier} into subfolders",
+        "power_action": f"Computer power: {a.get('action', '')}",
+        "send_email": f"Send an email to {a.get('to', '')}, subject: {a.get('subject') or 'none'}",
+        "send_message": f"Send this message: {a.get('text', '')[:120]}",
+        "mail_cleanup": f"Move the checked ads to the {'archive' if a.get('destination') == 'archive' else 'bin'}",
+    }
+    return phrases.get(name) or f"Run {name.replace('_', ' ')}"
+
 
 # Mode tool_selection: "fixe" : ces outils s'ajoutent au noyau, TOUJOURS les
 # memes, pour que le debut du prompt reste identique (cache de prompt Groq).
@@ -291,6 +336,8 @@ class Brain:
         self._groq_rate_limited_at = 0.0
         self._groq_retry_after = 0        # secondes annoncees par Groq sur un 429
         self._tools_core_only = False
+        # Relance d'une demande multiple : tous les outils du 1er appel (cf. chat).
+        self._relance_complete = False
         # Delai max pour Ollama. Un modele trop gros pour la VRAM tourne en
         # partie sur le CPU : il peut mettre 100 s et donner l'impression que
         # Nova est plantee. Mieux vaut abandonner et le dire.
@@ -437,6 +484,7 @@ class Brain:
         # apres avoir agi, on dit ce qui a ete fait au lieu d'une erreur.
         turn_phrases = []
         appels_llm = 0
+        self._relance_complete = False
 
         for iteration in range(self._max_iter):
             # BUDGET D'APPELS : un dernier aller-retour juste pour faire dire
@@ -501,6 +549,11 @@ class Brain:
                     "args": args,
                 })
 
+            multiple = _demande_multiple(user_message, normalized_calls)
+            # La 2e action peut demander un outil hors du noyau : « ouvre le
+            # bloc-notes et mets un minuteur » ne posait jamais le minuteur.
+            self._relance_complete = multiple
+
             # 2. Stocke un message assistant PROPRE (format standard, sans champs parasites)
             self._history.append({
                 "role": "assistant",
@@ -539,7 +592,7 @@ class Brain:
                 name, args, call_id = c["name"], c["args"], c["id"]
 
                 if self._confirm_destructive and is_destructive(name, args):
-                    if not self._confirm(f"{name} avec {args}"):
+                    if not self._confirm(_decris_action(name, args)):
                         saw_refusal = True
                         self._record_tool_result(
                             call_id, name,
@@ -576,7 +629,9 @@ class Brain:
                 # en code plutot que de laisser le modele recopier un chemin
                 # Windows (il mange les antislashs). On note l'ouverture ici,
                 # elle sera executee juste apres la boucle (cf. `autoopen`).
-                if name == "search_files":
+                # Seulement si tu as demande d'OUVRIR : « ou est mon TD3 ? »
+                # ouvrait le fichier au lieu de repondre.
+                if name == "search_files" and _RE_OUVRIR.search(user_message):
                     path_autoopen = self._autoopen_path(result)
                     if path_autoopen:
                         autoopen.append(path_autoopen)
@@ -591,7 +646,7 @@ class Brain:
                 log.info(f"[TOOL] -> {open_result}")
                 self._record_tool_call("open_file", {"path": path_autoopen}, open_result)
                 saw_raw_result = False        # la question est reglee
-                phrases.append(f"I opened {os.path.basename(path_autoopen)}.")
+                phrases.append(open_result)   # ce que l'ouverture a VRAIMENT donne
 
             # 4. Reboucler ou repondre tout de suite ?
             #
@@ -612,6 +667,7 @@ class Brain:
             if (self._conclure_outils_finaux and phrases and executes
                     and not saw_raw_result and not saw_refusal and not autoopen
                     and set(executes) <= OUTILS_PHRASE_FINALE
+                    and not multiple
                     and not any(p.startswith("FAILED") for p in phrases)):
                 log.info("[LLM] Outil a phrase finale (%s) : reponse sans relance.",
                          ", ".join(executes))
@@ -649,8 +705,11 @@ class Brain:
     @staticmethod
     def _autoopen_path(result_str: str):
         """Chemin a ouvrir automatiquement apres un search_files, ou None."""
-        if result_str.startswith("Fichier trouvé : "):
-            return result_str[len("Fichier trouvé : "):].strip()
+        # Format de files_tool.search_files. Reste en francais ici apres la
+        # traduction de l'outil (fdf4973) : l'ouverture automatique ne se
+        # declenchait plus, et la doublure du test, francaise aussi, le cachait.
+        if result_str.startswith("File found: "):
+            return result_str[len("File found: "):].strip()
         if "[EXACT]" in result_str:
             for line in result_str.splitlines():
                 if "[EXACT]" in line:
@@ -1229,10 +1288,11 @@ class Brain:
         Sur les tours de RELANCE (apres execution d'outils), on n'envoie que le
         noyau : le modele a deja choisi son outil, il lui reste a enchainer ou a
         conclure. Le catalogue complet coute ~5 000 tokens par requete, ce qui
-        fait exploser la limite du palier gratuit Groq (6 000 tokens/minute) des
-        le 2e appel d'un meme echange.
+        fait exploser la limite du palier gratuit Groq (8 000 tokens/minute) des
+        le 2e appel d'un meme echange. Exception : une demande multiple garde le
+        jeu du 1er appel (~800 tokens de plus), sinon sa suite est infaisable.
         """
-        if getattr(self, "_tools_core_only", False):
+        if getattr(self, "_tools_core_only", False) and not getattr(self, "_relance_complete", False):
             noyau = [s for s in TOOL_SCHEMAS
                      if s.get("function", {}).get("name") in CORE_TOOLS]
             return noyau or TOOL_SCHEMAS

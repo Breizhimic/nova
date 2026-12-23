@@ -119,12 +119,13 @@ def _read_emails(args, ctx):
 
         M = imaplib.IMAP4_SSL(conf["imap"])
         M.login(conf["addr"], conf["pwd"])
-        M.select("INBOX")
+        M.select("INBOX", readonly=True)
         _typ, data = M.search(None, "ALL")
         ids = data[0].split()[-count:]
         res = []
         for i in reversed(ids):
-            _t, d = M.fetch(i, "(BODY[HEADER.FIELDS (FROM SUBJECT)])")
+            # PEEK : un FETCH BODY simple marque le mail comme LU sur le serveur.
+            _t, d = M.fetch(i, "(BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)])")
             msg = email.message_from_bytes(d[0][1])
             res.append(f"de {_dec(msg.get('From'))[:40]} : {_dec(msg.get('Subject'))[:60]}")
         M.logout()

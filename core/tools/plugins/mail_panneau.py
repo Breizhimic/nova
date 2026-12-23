@@ -100,9 +100,14 @@ def _mail_cleanup(args, ctx):
     # La sélection affichée à l'écran fait foi : si tu as décoché des lignes à
     # la souris, « vas-y » n'emporte que ce qui reste coché.
     proposes = {m["cle"] for m in mails if m.get("supprimable")}
-    selection = set(ui.panel_selection()) & proposes or proposes
-    if not selection:
+    if not proposes:
         return "There are no ads to move out."
+    # None = pas de panneau, tout est propose. Liste VIDE = tu as tout decoche :
+    # elle retombait aussi sur « tout », et chaque mail garde partait.
+    coches = ui.panel_selection()
+    selection = proposes if coches is None else set(coches) & proposes
+    if not selection:
+        return "Nothing is checked, so I didn't move anything."
 
     try:
         # Pas de filtre de compte ici : chaque clé porte déjà sa boîte

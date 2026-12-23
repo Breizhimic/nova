@@ -104,22 +104,23 @@ class UIBridge:
         self._js("window.uiHidePanel();")
 
     def panel_selection(self):
-        """Identifiants coches dans le panneau, ou [] si rien / pas de panneau.
+        """Identifiants coches dans le panneau ; [] si tout est decoche ; None si
+        aucune selection n'est connue (pas de fenetre, aucun panneau affiche).
 
         Permet a la VOIX de valider une selection ajustee a la SOURIS :
         tu decoches deux lignes, tu dis « vas-y », et Nova agit sur ce qui
         reste coche.
         """
         if self._window is None:
-            return []
+            return None
         try:
             brut = self._window.evaluate_js("window.uiPanelSelection && window.uiPanelSelection()")
             if isinstance(brut, str):
-                brut = json.loads(brut or "[]")
-            return [str(x) for x in (brut or [])]
+                brut = json.loads(brut)
+            return None if brut is None else [str(x) for x in brut]
         except Exception as e:
             log.info(f"[UI] Lecture de la selection impossible : {e}")
-            return []
+            return None
 
 
 # Instance globale partagee par l'agent

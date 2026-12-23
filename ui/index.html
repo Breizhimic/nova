@@ -1154,7 +1154,9 @@ addMessage('nova', "Bonjour, je suis Nova. Comment puis-je t'aider ?");
    La selection (cases cochees) est lisible depuis Python via
    uiPanelSelection() : tu ajustes a la souris, tu valides a la voix.
    ========================================================================== */
-let panelEtat = { genre: null, donnees: null, selection: new Set() };
+// selection : null tant qu'aucun panneau n'a ete affiche. Un Set VIDE veut dire
+// « tout decoche », donc ne rien deplacer : les confondre vidait la boite.
+let panelEtat = { genre: null, donnees: null, selection: null };
 
 function esc(t) {
   return String(t == null ? '' : t)
@@ -1190,7 +1192,7 @@ function gabaritMailBriefing(d) {
   const lignes = mails.map(m => {
     const coche = m.supprimable ? 'checked' : 'off';
     // C'est le DOMAINE qui distingue les boites : deux adresses peuvent partager
-    // la meme partie locale (prenom.nom@laposte.net et prenom.nom@gmail.com).
+    // la meme partie locale (moi@laposte.net et moi@gmail.com).
     const boite = multi && m.compte
       ? `<span class="pastille">${esc((m.compte.split('@')[1] || '').split('.')[0])}</span>` : '';
     return `
@@ -1289,7 +1291,7 @@ window.uiBasculer = function (el) {
 
 /* Lue depuis Python : permet de valider A LA VOIX une selection ajustee a la SOURIS. */
 window.uiPanelSelection = function () {
-  return JSON.stringify(Array.from(panelEtat.selection));
+  return JSON.stringify(panelEtat.selection && Array.from(panelEtat.selection));
 };
 
 /* Bouton du panneau -> Python (meme mecanique que les reglages). */

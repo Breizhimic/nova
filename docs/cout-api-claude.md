@@ -1,163 +1,84 @@
-# NOVA sur l'API Claude — estimation de coût
+# NOVA sur l'API Claude : coût
 
-*Calculs basés sur les tokens **réellement mesurés** dans `nova.log` :
-`[LLM] Requete ~4533 tokens (26 outils exposes)`, schémas à ~108 tokens pièce,
-prompt système 1 631 tokens, prompt de relance 172 tokens.
-Tarifs officiels au 18 août 2026.*
+*Refait le 23/12/2026. Remplace l'estimation d'août (Haiku 4.5, Sonnet 5, Opus 5),
+dont les prix et la taille du prompt n'étaient plus bons. Montants en dollars,
+hors taxes éventuelles.*
+
+**Réponse courte : Haiku 5.5 coûte ~2,20 $ par mois pour 100 demandes par jour,
+tous les jours. Sonnet 5.6 en coûterait ~44 : il ne tient pas dans 5 €.**
 
 ---
 
-## 1. La contrainte qui disparaît
+## 1. Ce qui est mesuré, ce qui est supposé
 
-| | Groq (palier gratuit) | Claude API (palier Start) |
+| Donnée | Valeur | Origine |
 |---|---|---|
-| Tokens d'entrée / minute | **6 000** | **2 000 000** |
-| Requêtes / minute | 30 | 1 000 |
+| Premier appel | 3 880 tokens | mesuré par Groq (4 requêtes, 3 810 à 3 980) |
+| Relance | 1 848 tokens | mesuré par Groq (1 requête) |
+| Réponse | 83 tokens | mesuré par Groq (5 requêtes, 31 à 172) |
+| Appels par demande | 1,6 | supposé (repris de l'estimation d'août) |
+| Tokens en plus chez Claude | +30 % | page des tarifs, pour les modèles « 4.7 and later » ; Haiku 5.5 n'y est pas nommé |
 
-Le mur qui t'oblige aujourd'hui à rogner sur les outils n'existe plus : **333 fois
-plus de marge**. La question n'est plus « combien d'outils puis-je me permettre »
-mais « combien ça coûte ».
+Cinq mesures, c'est peu. Avec une clé, l'outil de comptage d'Anthropic donnera
+la vraie taille du prompt de Nova : c'est la première chose à vérifier.
 
----
+## 2. Prix officiels (par million de tokens)
 
-## 2. Le résultat contre-intuitif
+| Modèle | Entrée | Écriture cache 5 min | Lecture cache | Sortie |
+|---|---|---|---|---|
+| Haiku 5.5 (prompt jusqu'à 100 000 tokens) | 0,10 $ | 0,125 $ | 0,01 $ | 0,50 $ |
+| Sonnet 5.6 | 2 $ | 2,50 $ | 0,10 $ | 10 $ |
 
-Ta sélection sémantique d'outils a été construite pour contourner la limite Groq.
-Sur Claude, **elle coûte plus cher qu'envoyer les 81 outils**.
+## 3. Coût par mois
 
-La raison est le cache de prompt : Claude facture un préfixe déjà vu **0,1×** le
-prix d'entrée. Le préfixe de Nova (prompt système + définitions d'outils) est
-parfaitement stable… *sauf* si la liste d'outils change à chaque requête. Or un
-cache ne se déclenche que sur un préfixe **100 % identique** — ta sélection
-`embedding` le casse à chaque demande.
+*Une demande = une phrase dite à Nova.*
 
-| Configuration | Tokens facturés par appel | Coût /mois (Sonnet 5, 100 demandes/j) |
-|---|---|---|
-| 26 outils, sélection dynamique (actuel) | 4 439 plein tarif | **51 $** |
-| 34 outils (topk 18 restauré) | 5 303 plein tarif | **60 $** |
-| 81 outils, sans cache | 10 379 plein tarif | **108 $** |
-| **81 outils, avec cache** | **~1 038 effectifs** | **38 $** |
+| Scénario | 10 / jour | 30 / jour | 100 / jour | Demandes par jour pour 5 $ |
+|---|---|---|---|---|
+| **Haiku 5.5, Nova telle quelle (28 outils)** | **0,22 $** | **0,66 $** | **2,21 $** | **227** |
+| Haiku 5.5, pire cas | 0,68 $ | 2,05 $ | 6,83 $ | 73 |
+| Haiku 5.5, 83 outils, cache toujours froid | 0,44 $ | 1,32 $ | 4,39 $ | 114 |
+| Sonnet 5.6, 28 outils | 4,41 $ | 13,23 $ | 44,10 $ | 11 |
 
-Tous les outils, tout le temps, **et** un tiers moins cher que ta config actuelle.
+Le pire cas suppose, à chaque demande : deux appels complets, 2 500 tokens
+d'historique en plus et 300 tokens de réflexion par appel.
 
----
+- **Le cache n'est plus nécessaire** pour tenir le budget. Il fait surtout
+  baisser le coût des salves, et permettrait d'envoyer les 83 outils.
+- **Whisper, Kokoro et la sélection d'outils restent gratuits** : ils tournent
+  sur le PC. Les résumés d'historique et l'analyse d'écran ne sont pas comptés.
 
-## 3. Coût mensuel selon le modèle et le volume
+## 4. Ne jamais dépasser 5 €
 
-*81 outils + cache activé. « Demande » = une phrase que tu adresses à Nova,
-soit ~1,6 appel au modèle en moyenne (certaines s'arrêtent à 1, un enchaînement
-en fait 2).*
+Le calcul ne protège de rien, la limite de dépense si. La console permet de
+fixer sa propre limite mensuelle sous le plafond du palier (500 $). L'achat
+minimum de crédits est de 5 $. Les pages lues ne disent ni si ces crédits
+expirent, ni comment se règle la recharge automatique : à regarder à l'achat.
 
-| Modèle | 30 demandes/j | 100 demandes/j | 300 demandes/j |
-|---|---|---|---|
-| **Haiku 4.5** ($1 / $5) | 5,71 $ | **19,03 $** | 57,10 $ |
-| **Sonnet 5** ($2 / $10) | 11,42 $ | **38,06 $** | 114,19 $ |
-| **Opus 5** ($5 / $25) | 28,55 $ | **95,16 $** | 285,48 $ |
+## 5. Ce que ça change, au-delà du prix
 
-Ramené à l'unité :
+- **Le mur du quota disparaît** : 2 000 000 tokens d'entrée par minute au palier
+  Start, contre 8 000 chez Groq gratuit. Un compte neuf peut commencer dans un
+  palier d'évaluation plus bas, dont les limites ne sont pas publiées.
+- **La vitesse et la qualité ne sont pas mesurées.** Groq répond en ~1,5 s. Avant
+  de basculer, rejouer une vingtaine de phrases de `nova.log` sur les deux et
+  comparer l'outil choisi et le délai : moins d'un centime sur Haiku.
 
-| Modèle | Coût d'une demande | Demandes pour 1 $ |
-|---|---|---|
-| Haiku 4.5 | 0,63 centime | **158** |
-| Sonnet 5 | 1,27 centime | **79** |
-| Opus 5 | 3,17 centimes | **32** |
+## 6. Ce qu'il faudrait changer dans le code
 
-100 demandes par jour, c'est déjà un usage nourri : une commande toutes les six
-minutes sur une journée de dix heures.
-
----
-
-## 4. Ce qui fait vraiment varier la facture
-
-Le poste dominant n'est ni le modèle ni le nombre d'outils, mais **la fréquence
-d'écriture du cache**. Le cache dure 5 minutes ; chaque salve d'utilisation en
-paie une (à 1,25× le prix d'entrée).
-
-*Sonnet 5, 81 outils, 100 demandes/jour :*
-
-| Rythme d'utilisation | Coût mensuel |
-|---|---|
-| Demandes très espacées (cache jamais chaud) | 96 $ |
-| Sporadique (1 écriture / 2 demandes) | 58 $ |
-| **Par salves (1 écriture / 4 demandes)** | **38 $** |
-| Soutenu (1 écriture / 10 demandes) | 26 $ |
-
-Si ton usage est très dispersé, le **cache 1 heure** (2× à l'écriture au lieu de
-1,25×, mais douze fois moins d'écritures) devient nettement plus intéressant.
-
-**Vision** (`analyze_screen`) : une capture ≈ 1 500 tokens, soit 0,15 centime en
-Haiku, 0,30 en Sonnet. Cent analyses d'écran par mois coûtent moins de 50 centimes.
-Négligeable.
-
-**Coût nul** pour tout le reste : Whisper, Silero, Kokoro et les embeddings
-tournent en local. Seuls les appels au cerveau sont facturés.
+1. Un troisième fournisseur dans `brain.py`, à côté de Groq et d'Ollama, avec le
+   SDK officiel `anthropic`. Groq reste disponible en repli.
+2. Convertir les échanges : `input_schema` au lieu de `parameters`, blocs
+   `tool_use` / `tool_result` au lieu de `tool_calls` / `role: "tool"`.
+3. Lire la clé dans la variable d'environnement `ANTHROPIC_API_KEY`, comme pour
+   Groq, jamais dans `config.yaml`.
+4. Régler l'effort de réflexion au plus bas : elle retarde la voix.
+5. Corriger d'abord un défaut connu : si le modèle écrit une phrase **avant**
+   d'appeler un outil, la réponse finale peut s'afficher sans être dite.
 
 ---
 
-## 5. Ce qu'il faudrait changer dans le code
-
-Le portage n'est pas qu'un changement d'URL — trois points conditionnent les
-chiffres ci-dessus.
-
-**a) Repasser en `tool_selection: "all"`.** Contre-intuitif après tout ce qu'on a
-fait, mais c'est ce qui rend le cache possible. La sélection sémantique redevient
-utile uniquement si tu reviens un jour sur un fournisseur à quota serré.
-Bénéfice au passage : Nova ne peut plus « rater » un outil que le sélecteur
-n'aurait pas remonté.
-
-**b) Sortir le profil utilisateur du bloc caché.** Aujourd'hui `brain.__init__`
-concatène les faits mémorisés dans `_system_prompt`. Chaque nouveau `remember`
-modifierait le préfixe et invaliderait le cache. Il faut le passer en premier
-message de la conversation, *après* le point de césure du cache.
-
-**c) Placer `cache_control` sur le dernier outil du tableau `tools`.** La
-hiérarchie est `tools → system → messages` : marquer la fin des outils met en
-cache les définitions **et** le prompt système d'un coup.
-
-Note : **Haiku 4.5 exige au minimum 4 096 tokens** pour qu'un cache se déclenche.
-Avec 81 outils (10 379) c'est large ; avec seulement 16 outils (3 359) le cache ne
-partirait pas du tout. Sonnet 5 descend à 1 024, Opus 5 à 512.
-
-Le reste du portage est mécanique : `messages.create` au lieu de l'endpoint
-OpenAI, `input_schema` au lieu de `parameters`, et les blocs `tool_use` /
-`tool_result` au lieu de `tool_calls` / `role: "tool"`. Ton `_flatten_for_ollama`
-montre que l'architecture supporte déjà plusieurs sérialisations : il suffirait
-d'un troisième adaptateur.
-
----
-
-## 6. Recommandation
-
-**Haiku 4.5, tous les outils, cache 5 minutes : ~19 $/mois** pour 100 demandes
-par jour. Nova ne fait presque que du routage d'outils et des phrases de
-confirmation courtes — Haiku suffit largement pour ça, et il est trois fois plus
-rapide qu'Opus, ce qui compte pour un assistant vocal.
-
-Garde Sonnet 5 en tête si tu la sollicites sur du raisonnement réel (résumer un
-PDF de cours, analyser une copie d'écran complexe) : le doublement du prix reste
-modeste en valeur absolue. Une piste hybride existe déjà dans ton architecture —
-`intent_router` traite le trivial en local, `groq_model_fast` prévoit un modèle
-léger : router Haiku par défaut et n'escalader vers Sonnet que sur les demandes
-de raisonnement diviserait encore la facture.
-
-**Opus 5 n'a pas d'intérêt ici.** Cinq fois le prix de Haiku pour une tâche qui
-consiste à choisir entre 81 fonctions et confirmer en une phrase.
-
----
-
-## 7. Ordre de grandeur, pour situer
-
-À 100 demandes par jour, tous les jours :
-
-- Haiku : **19 $/mois** — environ deux cafés par semaine
-- Sonnet : **38 $/mois**
-- Opus : **95 $/mois**
-
-Et tu peux plafonner la dépense : le palier Start applique un plafond mensuel de
-500 $, et tu peux fixer le tien plus bas dans la console.
-
----
-
-*Sources : [tarifs Claude](https://platform.claude.com/docs/en/about-claude/pricing),
+*Sources, lues le 23/12/2026 :
+[tarifs](https://platform.claude.com/docs/en/about-claude/pricing),
 [cache de prompt](https://platform.claude.com/docs/en/build-with-claude/prompt-caching),
 [limites de débit](https://platform.claude.com/docs/en/api/rate-limits).*

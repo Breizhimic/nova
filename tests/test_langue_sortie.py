@@ -163,7 +163,7 @@ class TestMeteoEnAnglais(unittest.TestCase):
         from unittest import mock
         from core.tools import _builtin_impl as impl
         with mock.patch("requests.get", side_effect=lambda url, **k: _ReponseWttr(url)):
-            return impl._get_weather("Nanterre")
+            return impl._get_weather("Lyon")
 
     def test_ciel_en_anglais(self):
         phrase = self._meteo()
